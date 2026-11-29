@@ -70,7 +70,7 @@ export async function Attachments({
         >
           <SelectField label="Kind" name="kind" options={FILE_KINDS} />
           <TextField
-            label="File (up to 10 MB)"
+            label="File (up to 4 MB)"
             name="file"
             type="file"
             accept={FILE_EXTENSIONS.map((e) => `.${e}`).join(",")}

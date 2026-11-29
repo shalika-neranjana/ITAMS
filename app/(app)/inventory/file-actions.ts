@@ -38,7 +38,7 @@ export async function uploadFile(
   if (!(file instanceof File) || file.size === 0) {
     return { error: "Choose a file." }
   }
-  if (file.size > FILE_MAX_BYTES) return { error: "The file is over 10 MB." }
+  if (file.size > FILE_MAX_BYTES) return { error: "The file is over 4 MB." }
   const extension = file.name.split(".").pop()?.toLowerCase() ?? ""
   if (!FILE_EXTENSIONS.includes(extension)) {
     return { error: `Allowed file types: ${FILE_EXTENSIONS.join(", ")}.` }

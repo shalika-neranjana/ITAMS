@@ -116,7 +116,7 @@ export default async function MovementsPage({
               formatDateTime(entry.$createdAt),
               <Link
                 key="item"
-                href={`/stock/${entry.itemId}`}
+                href={`/inventory/bulk/${entry.itemId}`}
                 className="text-link underline"
               >
                 {item ? TYPES[item.type].label : "Unknown"}

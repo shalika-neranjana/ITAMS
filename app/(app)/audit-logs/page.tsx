@@ -23,7 +23,7 @@ const ENTITIES = {
   user: "Users",
   asset: "Assets",
   ip: "IP addresses",
-  stock: "Stock",
+  stock: "Bulk items",
   request: "Requests",
   location: "Locations",
   brand: "Brands",

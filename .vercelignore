@@ -1,0 +1,6 @@
+.env*
+.claude
+.agents
+.mcp.json
+node_modules
+.next

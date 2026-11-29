@@ -2,8 +2,8 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { Query } from "node-appwrite"
 
-import { moveStock, updateStockItem } from "@/app/(app)/stock/actions"
-import { StockFields } from "@/app/(app)/stock/stock-fields"
+import { moveStock, updateStockItem } from "@/app/(app)/inventory/bulk/actions"
+import { StockFields } from "@/app/(app)/inventory/bulk/stock-fields"
 import { ActionForm } from "@/components/action-form"
 import { DataTable, DetailList, Section } from "@/components/data-display"
 import { SelectField, TextField } from "@/components/form-field"
@@ -23,11 +23,11 @@ import { isRowId } from "@/lib/forms"
 import { can, TABLES } from "@/lib/itams"
 import { getLocations } from "@/lib/lookups"
 
-export const metadata: Metadata = { title: "Stock item" }
+export const metadata: Metadata = { title: "Bulk item" }
 
 export default async function StockItemPage({
   params,
-}: PageProps<"/stock/[id]">) {
+}: PageProps<"/inventory/bulk/[id]">) {
   const user = await requirePermission("assets:view")
   const { id } = await params
   const item = isRowId(id)
@@ -50,7 +50,7 @@ export default async function StockItemPage({
   return (
     <>
       <PageHeader
-        back={{ href: "/stock", label: "stock" }}
+        back={{ href: "/inventory/bulk", label: "bulk items" }}
         title={TYPES[item.type].label}
         description={[item.brand, item.model].filter(Boolean).join(" ")}
       >

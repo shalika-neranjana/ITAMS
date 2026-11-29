@@ -4,6 +4,7 @@ import { Query } from "node-appwrite"
 
 import { CardGrid, DeviceCard } from "@/components/device-card"
 import { SelectField, TextField } from "@/components/form-field"
+import { InventoryTabs } from "@/components/inventory-tabs"
 import {
   AssetStatusBadge,
   PAGE_SIZE,
@@ -101,6 +102,8 @@ export default async function InventoryPage({
           </Link>
         )}
       </PageHeader>
+
+      <InventoryTabs active="devices" />
 
       {/* Remounts when the filters change, so the fields show them. */}
       <form

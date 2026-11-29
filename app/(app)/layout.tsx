@@ -38,7 +38,6 @@ export default async function AppLayout({
                   ? "Asset Inventory"
                   : "Inventory",
               } as const,
-              { href: "/stock", label: "Stock" } as const,
             ]
           : []),
         ...(can(user.roles, "ip:manage")

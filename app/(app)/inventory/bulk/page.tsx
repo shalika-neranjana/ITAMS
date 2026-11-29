@@ -4,6 +4,7 @@ import { Query } from "node-appwrite"
 
 import { DataTable } from "@/components/data-display"
 import { SelectField } from "@/components/form-field"
+import { InventoryTabs } from "@/components/inventory-tabs"
 import {
   PAGE_SIZE,
   PageHeader,
@@ -17,9 +18,11 @@ import { specEntries, typeGroups, TYPES, typeKeys } from "@/lib/catalog"
 import { can, TABLES } from "@/lib/itams"
 import { getLocations } from "@/lib/lookups"
 
-export const metadata: Metadata = { title: "Stock" }
+export const metadata: Metadata = { title: "Bulk items" }
 
-export default async function StockPage({ searchParams }: PageProps<"/stock">) {
+export default async function StockPage({
+  searchParams,
+}: PageProps<"/inventory/bulk">) {
   const user = await requirePermission("assets:view")
   const search = await searchParams
   const page = pageNumber(search.page)
@@ -46,15 +49,17 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
   return (
     <>
       <PageHeader
-        title="Stock"
+        title={can(user.roles, "assets:edit") ? "Asset Inventory" : "Inventory"}
         description="Cables, consumables and accessories counted by quantity"
       >
         {can(user.roles, "stock:manage") && (
-          <Link href="/stock/new" className={buttonVariants()}>
-            Add stock item
+          <Link href="/inventory/bulk/new" className={buttonVariants()}>
+            Add bulk item
           </Link>
         )}
       </PageHeader>
+
+      <InventoryTabs active="bulk" />
 
       <form
         key={JSON.stringify(filters)}
@@ -78,7 +83,10 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
           <Button type="submit" variant="secondary">
             Filter
           </Button>
-          <Link href="/stock" className={buttonVariants({ variant: "ghost" })}>
+          <Link
+            href="/inventory/bulk"
+            className={buttonVariants({ variant: "ghost" })}
+          >
             Clear
           </Link>
         </div>
@@ -92,13 +100,13 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
           "Location",
           "Quantity",
         ]}
-        empty="No stock items found."
+        empty="No bulk items found."
         rows={rows.map((item) => ({
           key: item.$id,
           cells: [
             <Link
               key="item"
-              href={`/stock/${item.$id}`}
+              href={`/inventory/bulk/${item.$id}`}
               className="font-medium text-link underline"
             >
               {TYPES[item.type].label}
@@ -112,7 +120,12 @@ export default async function StockPage({ searchParams }: PageProps<"/stock">) {
           ],
         }))}
       />
-      <Pagination path="/stock" params={filters} page={page} total={total} />
+      <Pagination
+        path="/inventory/bulk"
+        params={filters}
+        page={page}
+        total={total}
+      />
     </>
   )
 }

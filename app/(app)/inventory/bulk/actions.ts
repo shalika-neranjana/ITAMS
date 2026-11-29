@@ -119,8 +119,8 @@ export async function createStockItem(
     )
   })
 
-  revalidatePath("/stock")
-  redirect(`/stock/${id}`)
+  revalidatePath("/inventory/bulk")
+  redirect(`/inventory/bulk/${id}`)
 }
 
 export async function updateStockItem(
@@ -132,7 +132,7 @@ export async function updateStockItem(
   const current = isRowId(itemId)
     ? await getRow<StockItem>(TABLES.stockItems, itemId)
     : null
-  if (!current) return { error: "Unknown stock item." }
+  if (!current) return { error: "Unknown item." }
   const { data, error } = await parseItem(formData, current)
   if (!data) return { error }
 
@@ -150,7 +150,7 @@ export async function updateStockItem(
     )
   })
 
-  revalidatePath("/stock")
+  revalidatePath("/inventory/bulk")
   return { message: "Saved." }
 }
 
@@ -160,7 +160,7 @@ export async function moveStock(
   formData: FormData
 ): Promise<ActionState> {
   const user = await requirePermission("stock:manage")
-  if (!isRowId(itemId)) return { error: "Unknown stock item." }
+  if (!isRowId(itemId)) return { error: "Unknown item." }
   const { data, error } = parseForm(
     z.object({
       direction: z.enum(["receive", "issue"], "Choose receive or issue."),
@@ -175,7 +175,7 @@ export async function moveStock(
   try {
     await transaction(async (tx) => {
       const item = await getRow<StockItem>(TABLES.stockItems, itemId, tx)
-      if (!item) throw new Rejected("Unknown stock item.")
+      if (!item) throw new Rejected("Unknown item.")
       const balance = item.quantity + change
       if (balance < 0) {
         throw new Rejected(`Only ${item.quantity} in stock.`)
@@ -208,6 +208,6 @@ export async function moveStock(
     throw cause
   }
 
-  revalidatePath("/stock")
+  revalidatePath("/inventory/bulk")
   return { message: "Recorded." }
 }

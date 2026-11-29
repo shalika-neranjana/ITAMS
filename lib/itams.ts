@@ -61,7 +61,8 @@ export const roleNames = (roles: readonly Role[]) =>
 
 /** Storage bucket for asset photos, invoices and warranty documents. */
 export const FILE_BUCKET_ID = "asset_files"
-export const FILE_MAX_BYTES = 10 * 1024 * 1024
+// Vercel limits a request to 4.5 MB, which includes the form around the file.
+export const FILE_MAX_BYTES = 4 * 1024 * 1024
 export const FILE_EXTENSIONS = [
   "jpg",
   "jpeg",
