@@ -1,3 +1,5 @@
+import Link from "next/link"
+
 import { logout } from "@/app/(auth)/actions"
 import { Nav, type NavGroup } from "@/app/(app)/nav"
 import { Brand } from "@/components/brand"
@@ -22,7 +24,7 @@ export default async function AppLayout({
         { href: "/my-devices", label: "My Devices" },
         { href: "/my-requests", label: "My Requests" },
         { href: "/my-returns", label: "My Returns" },
-        { href: "/notifications", label: "Notifications", count: unread },
+        { href: "/notifications", label: "Notifications" },
       ],
     },
     {
@@ -75,8 +77,16 @@ export default async function AppLayout({
 
   return (
     <div className="flex min-h-svh flex-col">
+      <a
+        href="#content"
+        className="sr-only bg-background text-xs font-medium focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:border focus:px-3 focus:py-2"
+      >
+        Skip to content
+      </a>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-        <Brand />
+        <Link href="/dashboard" className="min-w-0">
+          <Brand />
+        </Link>
         <div className="flex items-center gap-3">
           <div className="text-right leading-tight">
             <p className="text-xs font-medium">{user.name}</p>
@@ -92,8 +102,15 @@ export default async function AppLayout({
         </div>
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
-        <Nav groups={groups.filter((group) => group.items.length > 0)} />
-        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 md:p-6">
+        <Nav
+          groups={groups.filter((group) => group.items.length > 0)}
+          unread={unread}
+        />
+        <main
+          id="content"
+          tabIndex={-1}
+          className="flex min-w-0 flex-1 flex-col gap-4 p-4 outline-none md:p-6"
+        >
           {children}
         </main>
       </div>

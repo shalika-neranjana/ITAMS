@@ -13,7 +13,10 @@ export default async function NewStockItemPage() {
 
   return (
     <>
-      <PageHeader title="Add stock item" />
+      <PageHeader
+        title="Add stock item"
+        back={{ href: "/stock", label: "stock" }}
+      />
       <ActionForm
         action={createStockItem}
         submitLabel="Add stock item"

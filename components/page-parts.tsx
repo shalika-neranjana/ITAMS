@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from "lucide-react"
 import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
@@ -12,15 +13,27 @@ import {
 export function PageHeader({
   title,
   description,
+  back,
   children,
 }: {
   title: string
   description?: string
+  /** The list this page was opened from. */
+  back?: { href: string; label: string }
   children?: React.ReactNode
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
+        {back && (
+          <Link
+            href={back.href}
+            className="mb-2 flex w-fit items-center gap-1 text-xs text-link hover:underline"
+          >
+            <ArrowLeftIcon aria-hidden className="size-3" />
+            Back to {back.label}
+          </Link>
+        )}
         <h1 className="text-lg font-semibold">{title}</h1>
         {description && (
           <p className="text-xs text-muted-foreground">{description}</p>

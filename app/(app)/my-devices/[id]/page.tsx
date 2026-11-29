@@ -58,6 +58,7 @@ export default async function MyDevicePage({
   return (
     <>
       <PageHeader
+        back={{ href: "/my-devices", label: "My Devices" }}
         title={`${TYPES[asset.type].label} · ${asset.assetTag}`}
         description={`${asset.brand} ${asset.model}`}
       >

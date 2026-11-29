@@ -13,7 +13,10 @@ export default async function NewAssetPage() {
 
   return (
     <>
-      <PageHeader title="Add asset" />
+      <PageHeader
+        title="Add asset"
+        back={{ href: "/inventory", label: "inventory" }}
+      />
       <ActionForm
         action={createAsset}
         submitLabel="Add asset"

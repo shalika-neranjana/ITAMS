@@ -50,6 +50,7 @@ export default async function StockItemPage({
   return (
     <>
       <PageHeader
+        back={{ href: "/stock", label: "stock" }}
         title={TYPES[item.type].label}
         description={[item.brand, item.model].filter(Boolean).join(" ")}
       >

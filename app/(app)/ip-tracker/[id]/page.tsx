@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Query } from "node-appwrite"
 
@@ -7,7 +6,6 @@ import { assignIp, releaseIp, reserveIp } from "@/app/(app)/ip-tracker/actions"
 import { ActionForm } from "@/components/action-form"
 import { SelectField } from "@/components/form-field"
 import { IpStatusBadge, PageHeader } from "@/components/page-parts"
-import { buttonVariants } from "@/components/ui/button"
 import {
   getRow,
   listAllRows,
@@ -45,6 +43,7 @@ export default async function IpAddressPage({
   return (
     <>
       <PageHeader
+        back={{ href: "/ip-tracker", label: "IP Management" }}
         title={ip.ip}
         description={`Subnet mask ${ip.subnet} · Gateway ${ip.gateway}`}
       >
@@ -89,15 +88,6 @@ export default async function IpAddressPage({
             variant="outline"
           />
         )}
-        <Link
-          href="/ip-tracker"
-          className={buttonVariants({
-            variant: "link",
-            className: "w-fit px-0",
-          })}
-        >
-          Back to IP Tracker
-        </Link>
       </div>
     </>
   )

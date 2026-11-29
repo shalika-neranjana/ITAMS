@@ -89,6 +89,7 @@ export default async function AssetPage({
   return (
     <>
       <PageHeader
+        back={{ href: "/inventory", label: "inventory" }}
         title={asset.assetTag}
         description={`${TYPES[asset.type].label} · ${asset.brand} ${asset.model}`}
       >
