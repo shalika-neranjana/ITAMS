@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/card"
 import { getPendingSignup } from "@/lib/auth/session"
 import { getAccount, getCurrentUser } from "@/lib/auth/user"
-import { LOCATIONS } from "@/lib/itams"
+import { getLocations } from "@/lib/lookups"
 
 export const metadata: Metadata = { title: "Sign up" }
 
@@ -32,6 +32,7 @@ export default async function SignupPage() {
   const verified = account?.emailVerification ? account : null
   const pending = verified ? null : await getPendingSignup()
   const step = verified ? 3 : pending ? 2 : 1
+  const locations = verified ? await getLocations() : {}
 
   return (
     <Card>
@@ -81,7 +82,7 @@ export default async function SignupPage() {
             <SelectField
               label="Location"
               name="locationId"
-              options={LOCATIONS}
+              options={locations}
               placeholder="Choose a division"
               required
             />

@@ -22,7 +22,8 @@ import {
 } from "@/lib/auth/session"
 import { getAccount } from "@/lib/auth/user"
 import { field, parseForm, type ActionState } from "@/lib/forms"
-import { LOCATIONS, TABLES } from "@/lib/itams"
+import { TABLES } from "@/lib/itams"
+import { getLocations, getSetting, SETTINGS } from "@/lib/lookups"
 
 const TOO_MANY = "Too many attempts. Wait 15 minutes and try again."
 
@@ -32,9 +33,14 @@ const email = z
   .toLowerCase()
   .pipe(z.email("Enter a valid email address."))
 
-/** Set SIGNUP_EMAIL_DOMAIN in .env to limit sign-up to one email domain. */
-function domainError(address: string) {
-  const domain = process.env.SIGNUP_EMAIL_DOMAIN?.trim().toLowerCase()
+/**
+ * Limits sign-up to one email domain, set on the Settings page or, if that is
+ * empty, by SIGNUP_EMAIL_DOMAIN in .env.
+ */
+async function domainError(address: string) {
+  const domain =
+    (await getSetting(SETTINGS.signupDomain)) ||
+    process.env.SIGNUP_EMAIL_DOMAIN?.trim().toLowerCase()
   if (domain && !address.endsWith(`@${domain}`)) {
     return `Use your @${domain} email address.`
   }
@@ -84,7 +90,7 @@ export async function sendCode(
 ): Promise<ActionState> {
   const { data, error } = parseForm(z.object({ email }), formData)
   if (error !== undefined) return { error }
-  const invalidDomain = domainError(data.email)
+  const invalidDomain = await domainError(data.email)
   if (invalidDomain) return { error: invalidDomain }
   if (!allowAttempt(`send:${data.email}`, 5)) return { error: TOO_MANY }
 
@@ -179,10 +185,7 @@ const profileSchema = z
       .min(8, "Use at least 8 characters.")
       .max(256, "Password is too long."),
     confirmPassword: z.string(),
-    locationId: z.enum(
-      Object.keys(LOCATIONS) as [string, ...string[]],
-      "Choose your location."
-    ),
+    locationId: field("your location", 36),
   })
   .refine((v) => v.password === v.confirmPassword, {
     path: ["confirmPassword"],
@@ -202,12 +205,15 @@ export async function completeProfile(
   }
   const userId = current.$id
   const address = current.email.toLowerCase()
-  const invalidDomain = domainError(address)
+  const invalidDomain = await domainError(address)
   if (invalidDomain) return { error: invalidDomain }
   if (await getRow(TABLES.profiles, userId)) redirect("/dashboard")
 
   const { data, error } = parseForm(profileSchema, formData)
   if (error !== undefined) return { error }
+  if (!Object.hasOwn(await getLocations(), data.locationId)) {
+    return { error: "Choose your location." }
+  }
 
   const duplicateNic = "That NIC number is already registered."
   const { total } = await listRows(TABLES.profilePrivate, [

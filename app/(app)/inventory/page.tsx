@@ -2,7 +2,8 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
-import { SelectField } from "@/components/form-field"
+import { CardGrid, DeviceCard } from "@/components/device-card"
+import { SelectField, TextField } from "@/components/form-field"
 import {
   AssetStatusBadge,
   PAGE_SIZE,
@@ -11,47 +12,32 @@ import {
   Pagination,
 } from "@/components/page-parts"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  listAllRows,
-  listRows,
-  type Asset,
-  type Profile,
-} from "@/lib/appwrite/db"
+import { listRows, type Asset } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
-import {
-  ASSET_STATUSES,
-  ASSET_TYPES,
-  can,
-  LOCATIONS,
-  TABLES,
-} from "@/lib/itams"
+import { CATEGORIES, typeGroups, TYPES, typeKeys } from "@/lib/catalog"
+import { ASSET_CONDITIONS, ASSET_STATUSES, can, TABLES } from "@/lib/itams"
+import { getLocations } from "@/lib/lookups"
+import { getPeople } from "@/lib/requests"
 
 export const metadata: Metadata = { title: "Inventory" }
 
 export default async function InventoryPage({
   searchParams,
 }: PageProps<"/inventory">) {
-  const user = await requirePermission("inventory:view")
+  const user = await requirePermission("assets:view")
   const search = await searchParams
   const page = pageNumber(search.page)
-  const profiles = await listAllRows<Profile>(TABLES.profiles, [
-    Query.orderAsc("name"),
+  const [{ profiles, names }, locations] = await Promise.all([
+    getPeople(),
+    getLocations(),
   ])
-  const names = new Map(profiles.map((p): [string, string] => [p.$id, p.name]))
 
   // Only accept filter values that exist.
   const allowed = {
-    type: (v: string) => Object.hasOwn(ASSET_TYPES, v),
+    type: (v: string) => Object.hasOwn(TYPES, v),
+    condition: (v: string) => Object.hasOwn(ASSET_CONDITIONS, v),
     status: (v: string) => Object.hasOwn(ASSET_STATUSES, v),
-    locationId: (v: string) => Object.hasOwn(LOCATIONS, v),
+    locationId: (v: string) => Object.hasOwn(locations, v),
     assignedUserId: (v: string) => names.has(v),
   }
   const filters: Record<string, string> = {}
@@ -60,35 +46,88 @@ export default async function InventoryPage({
     if (typeof value === "string" && isValid(value)) filters[key] = value
   }
 
+  // A category is every type in it, unless one type is already chosen.
+  const category =
+    typeof search.category === "string" &&
+    Object.hasOwn(CATEGORIES, search.category)
+      ? (search.category as keyof typeof CATEGORIES)
+      : undefined
+  const categoryTypes =
+    category && !filters.type
+      ? typeKeys("individual").filter((t) => TYPES[t].category === category)
+      : []
+
+  const text = typeof search.q === "string" ? search.q.trim().slice(0, 64) : ""
+  const archived = search.archived === "1"
+
   const { rows, total } = await listRows<Asset>(TABLES.assets, [
     ...Object.entries(filters).map(([key, value]) => Query.equal(key, value)),
+    // A category with no individually tracked types matches nothing.
+    ...(category && !filters.type
+      ? [Query.equal("type", categoryTypes.length ? categoryTypes : ["none"])]
+      : []),
+    ...(text
+      ? [
+          Query.or([
+            Query.contains("assetTag", text),
+            Query.contains("brand", text),
+            Query.contains("model", text),
+            Query.contains("serialNo", text),
+          ]),
+        ]
+      : []),
+    archived ? Query.isNotNull("archivedAt") : Query.isNull("archivedAt"),
     Query.orderAsc("assetTag"),
     Query.limit(PAGE_SIZE),
     Query.offset((page - 1) * PAGE_SIZE),
   ])
 
+  const params = {
+    ...filters,
+    ...(category ? { category } : {}),
+    ...(text ? { q: text } : {}),
+    ...(archived ? { archived: "1" } : {}),
+  }
+
   return (
     <>
       <PageHeader
-        title="Inventory"
-        description={`${total} ${total === 1 ? "asset" : "assets"}`}
+        title={can(user.roles, "assets:edit") ? "Asset Inventory" : "Inventory"}
+        description={`${total} ${archived ? "archived " : ""}${total === 1 ? "device" : "devices"}`}
       >
-        {can(user.role, "inventory:edit") && (
+        {can(user.roles, "assets:edit") && (
           <Link href="/inventory/new" className={buttonVariants()}>
-            Add asset
+            Add device
           </Link>
         )}
       </PageHeader>
 
-      {/* Remounts when the filters change, so the selects show them. */}
+      {/* Remounts when the filters change, so the fields show them. */}
       <form
-        key={JSON.stringify(filters)}
-        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-5"
+        key={JSON.stringify(params)}
+        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4"
       >
+        <TextField
+          label="Search"
+          name="q"
+          type="search"
+          maxLength={64}
+          placeholder="Tag, brand, model or serial"
+          defaultValue={text}
+        />
+        <SelectField
+          label="Category"
+          name="category"
+          options={Object.entries(CATEGORIES).map(
+            ([key, c]): [string, string] => [key, c.label]
+          )}
+          placeholder="All categories"
+          defaultValue={category ?? ""}
+        />
         <SelectField
           label="Type"
           name="type"
-          options={ASSET_TYPES}
+          groups={typeGroups("individual")}
           placeholder="All types"
           defaultValue={filters.type ?? ""}
         />
@@ -100,9 +139,16 @@ export default async function InventoryPage({
           defaultValue={filters.status ?? ""}
         />
         <SelectField
+          label="Condition"
+          name="condition"
+          options={ASSET_CONDITIONS}
+          placeholder="All conditions"
+          defaultValue={filters.condition ?? ""}
+        />
+        <SelectField
           label="Location"
           name="locationId"
-          options={LOCATIONS}
+          options={locations}
           placeholder="All locations"
           defaultValue={filters.locationId ?? ""}
         />
@@ -112,6 +158,13 @@ export default async function InventoryPage({
           options={profiles.map((p): [string, string] => [p.$id, p.name])}
           placeholder="Anyone"
           defaultValue={filters.assignedUserId ?? ""}
+        />
+        <SelectField
+          label="Records"
+          name="archived"
+          options={{ "1": "Archived" }}
+          placeholder="Current"
+          defaultValue={archived ? "1" : ""}
         />
         <div className="flex gap-2">
           <Button type="submit" variant="secondary">
@@ -126,66 +179,34 @@ export default async function InventoryPage({
         </div>
       </form>
 
-      <div className="border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Asset tag</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Brand and model</TableHead>
-              <TableHead>Serial number</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Location</TableHead>
-              <TableHead>Assigned to</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((asset) => (
-              <TableRow key={asset.$id}>
-                <TableCell>
-                  <Link
-                    href={`/inventory/${asset.$id}`}
-                    className="font-medium text-link underline"
-                  >
-                    {asset.assetTag}
-                  </Link>
-                </TableCell>
-                <TableCell>{ASSET_TYPES[asset.type]}</TableCell>
-                <TableCell>
-                  {asset.brand} {asset.model}
-                </TableCell>
-                <TableCell>{asset.serialNo}</TableCell>
-                <TableCell>
-                  <AssetStatusBadge status={asset.status} />
-                </TableCell>
-                <TableCell>
-                  {LOCATIONS[asset.locationId as keyof typeof LOCATIONS]}
-                </TableCell>
-                <TableCell>
-                  {(asset.assignedUserId && names.get(asset.assignedUserId)) ||
-                    "—"}
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  No assets found.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-      <Pagination
-        path="/inventory"
-        params={filters}
-        page={page}
-        total={total}
-      />
+      {rows.length === 0 && (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          No devices found.
+        </p>
+      )}
+      <CardGrid>
+        {rows.map((asset) => (
+          <DeviceCard
+            key={asset.$id}
+            asset={asset}
+            href={`/inventory/${asset.$id}`}
+            badge={<AssetStatusBadge status={asset.status} />}
+            details={[
+              [
+                "Condition",
+                asset.condition ? ASSET_CONDITIONS[asset.condition] : "—",
+              ],
+              ["Location", locations[asset.locationId] ?? "—"],
+              [
+                "User",
+                (asset.assignedUserId && names.get(asset.assignedUserId)) ||
+                  "—",
+              ],
+            ]}
+          />
+        ))}
+      </CardGrid>
+      <Pagination path="/inventory" params={params} page={page} total={total} />
     </>
   )
 }

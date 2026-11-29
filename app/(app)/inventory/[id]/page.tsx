@@ -3,23 +3,21 @@ import { notFound } from "next/navigation"
 import { Query } from "node-appwrite"
 
 import {
+  archiveAsset,
   assignAsset,
+  restoreAsset,
   returnAsset,
   updateAsset,
 } from "@/app/(app)/inventory/actions"
 import { AssetFields } from "@/app/(app)/inventory/asset-fields"
+import { Attachments } from "@/app/(app)/inventory/[id]/attachments"
+import { Connections } from "@/app/(app)/inventory/[id]/connections"
+import { Network } from "@/app/(app)/inventory/[id]/network"
 import { ActionForm } from "@/components/action-form"
-import { SelectField } from "@/components/form-field"
+import { DataTable, DetailList, Section } from "@/components/data-display"
+import { CheckboxField, SelectField } from "@/components/form-field"
 import { AssetStatusBadge, PageHeader } from "@/components/page-parts"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import { Badge } from "@/components/ui/badge"
 import {
   getRow,
   listAllRows,
@@ -30,28 +28,23 @@ import {
   type Profile,
 } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
-import { ASSET_TYPES, can, LOCATIONS, TABLES } from "@/lib/itams"
+import { categoryLabel, specEntries, TYPES } from "@/lib/catalog"
+import { formatDate, formatMoney } from "@/lib/format"
+import { isRowId } from "@/lib/forms"
+import { ASSET_CONDITIONS, can, canBeAssigned, TABLES } from "@/lib/itams"
+import { getLocations } from "@/lib/lookups"
 
 export const metadata: Metadata = { title: "Asset" }
-
-const day = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "Asia/Colombo",
-})
-const formatDate = (value: string | null) =>
-  value ? day.format(new Date(value)) : "—"
 
 export default async function AssetPage({
   params,
 }: PageProps<"/inventory/[id]">) {
-  const user = await requirePermission("inventory:view")
+  const user = await requirePermission("assets:view")
   const { id } = await params
-  const asset = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/.test(id)
-    ? await getRow<Asset>(TABLES.assets, id)
-    : null
+  const asset = isRowId(id) ? await getRow<Asset>(TABLES.assets, id) : null
   if (!asset) notFound()
 
-  const [profiles, history, ips] = await Promise.all([
+  const [profiles, history, ips, locations] = await Promise.all([
     listAllRows<Profile>(TABLES.profiles, [Query.orderAsc("name")]),
     listRows<AssetAssignment>(TABLES.assetAssignments, [
       Query.equal("assetId", id),
@@ -59,136 +52,165 @@ export default async function AssetPage({
       Query.limit(100),
     ]),
     listRows<IpAddress>(TABLES.ipAddresses, [Query.equal("assetId", id)]),
+    getLocations(),
   ])
   const names = new Map(profiles.map((p): [string, string] => [p.$id, p.name]))
-  const editable = can(user.role, "inventory:edit")
+  const archived = Boolean(asset.archivedAt)
+  const editable = can(user.roles, "assets:edit") && !archived
+  const issues = can(user.roles, "assets:issue") && !archived
+  const holder = asset.assignedUserId
+    ? (names.get(asset.assignedUserId) ?? "an unknown user")
+    : null
 
-  const details: [string, string][] = [
-    ["Type", ASSET_TYPES[asset.type]],
+  const details: [string, React.ReactNode][] = [
+    [
+      "Asset ID",
+      <span key="id" className="font-mono">
+        {asset.$id}
+      </span>,
+    ],
+    ["Category", categoryLabel(asset.type)],
+    ["Type", TYPES[asset.type].label],
     ["Brand", asset.brand],
     ["Model", asset.model],
-    ["Serial number", asset.serialNo],
-    ["Location", LOCATIONS[asset.locationId as keyof typeof LOCATIONS]],
+    ["Serial number", asset.serialNo || "—"],
+    ...specEntries(asset.type, asset.specs),
+    ["IP address", ips.rows.map((r) => r.ip).join(", ") || "—"],
+    ["Condition", asset.condition ? ASSET_CONDITIONS[asset.condition] : "—"],
+    ["Location", locations[asset.locationId] ?? "—"],
+    ["Assigned user", holder ?? "—"],
+    ["Supplier", asset.supplier || "—"],
     ["Purchase date", formatDate(asset.purchaseDate)],
-    ["Warranty end", formatDate(asset.warrantyEnd)],
+    ["Purchase price", formatMoney(asset.purchasePrice)],
+    ["Warranty expiry", formatDate(asset.warrantyEnd)],
+    ["Remarks", asset.remarks || "—"],
   ]
 
   return (
     <>
       <PageHeader
         title={asset.assetTag}
-        description={`IP address: ${ips.rows.map((r) => r.ip).join(", ") || "none"}`}
+        description={`${TYPES[asset.type].label} · ${asset.brand} ${asset.model}`}
       >
-        <AssetStatusBadge status={asset.status} />
+        <div className="flex gap-2">
+          {archived && <Badge variant="destructive">Archived</Badge>}
+          <AssetStatusBadge status={asset.status} />
+        </div>
       </PageHeader>
 
       <div className="grid items-start gap-4 lg:grid-cols-[2fr_1fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <h2>Details</h2>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {editable ? (
-              <ActionForm
-                // Remounts after assign or return, which change the fields shown.
-                key={asset.status}
-                action={updateAsset.bind(null, asset.$id)}
-                submitLabel="Save changes"
-              >
-                <AssetFields asset={asset} />
-              </ActionForm>
-            ) : (
-              <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                {details.map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </CardContent>
-        </Card>
+        <Section title="Details">
+          <DetailList items={details} />
+        </Section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <h2>Assignment</h2>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 text-sm">
-            <p>
-              {asset.assignedUserId
-                ? `Assigned to ${names.get(asset.assignedUserId) ?? "an unknown user"}.`
-                : "Not assigned to anyone."}
+        <Section title="Assignment">
+          <p>{holder ? `Assigned to ${holder}.` : "Not assigned to anyone."}</p>
+          {asset.requestId && (
+            <p className="text-muted-foreground">
+              Reserved for a device request.
             </p>
-            {editable && asset.status === "assigned" && (
-              <ActionForm
-                key="return"
-                action={returnAsset.bind(null, asset.$id)}
-                submitLabel="Return to store"
-                variant="outline"
+          )}
+          {issues && asset.assignedUserId && (
+            <ActionForm
+              key="return"
+              action={returnAsset.bind(null, asset.$id)}
+              submitLabel="Return to store"
+              variant="outline"
+            >
+              <CheckboxField
+                label="Also return equipment connected to it"
+                name="includeConnected"
+                defaultChecked
               />
-            )}
-            {editable && asset.status === "in_store" && (
-              <ActionForm
-                key="assign"
-                action={assignAsset.bind(null, asset.$id)}
-                submitLabel="Assign"
-              >
-                <SelectField
-                  label="Assign to"
-                  name="userId"
-                  options={profiles.map((p): [string, string] => [
-                    p.$id,
-                    `${p.name} (${p.email})`,
-                  ])}
-                  placeholder="Choose a user"
-                  required
-                />
-              </ActionForm>
-            )}
-          </CardContent>
-        </Card>
+            </ActionForm>
+          )}
+          {issues && canBeAssigned(asset) && (
+            <ActionForm
+              key="assign"
+              action={assignAsset.bind(null, asset.$id)}
+              submitLabel="Assign"
+            >
+              <SelectField
+                label="Assign to"
+                name="userId"
+                options={profiles.map((p): [string, string] => [
+                  p.$id,
+                  `${p.name} (${p.email})`,
+                ])}
+                placeholder="Choose a user"
+                required
+              />
+              <CheckboxField
+                label="Also assign equipment connected to it"
+                name="includeConnected"
+                defaultChecked
+              />
+            </ActionForm>
+          )}
+          {issues && !asset.assignedUserId && !canBeAssigned(asset) && (
+            <p className="text-muted-foreground">
+              Only available or reserved assets can be assigned.
+            </p>
+          )}
+        </Section>
       </div>
+
+      {can(user.roles, "ip:manage") && (
+        <Network asset={asset} addresses={ips.rows} />
+      )}
+
+      <Connections asset={asset} editable={editable} />
+
+      <Attachments assetId={asset.$id} editable={editable} />
+
+      {editable && (
+        <Section title="Edit asset">
+          <ActionForm
+            // Remounts when assigning or connecting changes the saved values.
+            key={`${asset.status}-${asset.assignedUserId}-${asset.locationId}`}
+            action={updateAsset.bind(null, asset.$id)}
+            submitLabel="Save changes"
+            className="max-w-2xl"
+          >
+            <AssetFields asset={asset} />
+          </ActionForm>
+        </Section>
+      )}
+
+      {can(user.roles, "assets:edit") && (
+        <Section title={archived ? "Archived asset" : "Archive asset"}>
+          <p className="text-muted-foreground">
+            {archived
+              ? "This asset is hidden from the inventory. Its history is kept."
+              : "Hides the asset and frees its IP addresses and connections. Its history is kept."}
+          </p>
+          <ActionForm
+            key={archived ? "restore" : "archive"}
+            action={(archived ? restoreAsset : archiveAsset).bind(
+              null,
+              asset.$id
+            )}
+            submitLabel={archived ? "Restore asset" : "Archive asset"}
+            variant={archived ? "outline" : "destructive"}
+            className="w-fit"
+          />
+        </Section>
+      )}
 
       <h2 className="text-sm font-semibold">Assignment history</h2>
-      <div className="border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>User</TableHead>
-              <TableHead>Assigned by</TableHead>
-              <TableHead>From</TableHead>
-              <TableHead>Returned</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {history.rows.map((entry) => (
-              <TableRow key={entry.$id}>
-                <TableCell>{names.get(entry.userId) ?? "Unknown"}</TableCell>
-                <TableCell>
-                  {names.get(entry.assignedBy) ?? "Unknown"}
-                </TableCell>
-                <TableCell>{formatDate(entry.assignedAt)}</TableCell>
-                <TableCell>{formatDate(entry.returnedAt)}</TableCell>
-              </TableRow>
-            ))}
-            {history.rows.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={4}
-                  className="py-6 text-center text-muted-foreground"
-                >
-                  This asset has never been assigned.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable
+        columns={["User", "Assigned by", "From", "Returned"]}
+        empty="This asset has never been assigned."
+        rows={history.rows.map((entry) => ({
+          key: entry.$id,
+          cells: [
+            names.get(entry.userId) ?? "Unknown",
+            names.get(entry.assignedBy) ?? "Unknown",
+            formatDate(entry.assignedAt),
+            formatDate(entry.returnedAt),
+          ],
+        }))}
+      />
     </>
   )
 }

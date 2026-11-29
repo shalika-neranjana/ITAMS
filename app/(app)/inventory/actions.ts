@@ -9,65 +9,132 @@ import {
   audit,
   createRow,
   getRow,
-  Rejected,
   listRows,
+  Rejected,
   transaction,
   updateRow,
   type Asset,
-  type AssetAssignment,
   type IpAddress,
 } from "@/lib/appwrite/db"
 import { isAppwriteError } from "@/lib/appwrite/server"
+import {
+  giveAsset,
+  openAssignments,
+  openLinks,
+  takeBackAsset,
+} from "@/lib/assets"
 import { requirePermission } from "@/lib/auth/user"
-import { field, parseForm, rowId, type ActionState } from "@/lib/forms"
-import { ASSET_TYPES, LOCATIONS, TABLES } from "@/lib/itams"
+import { typeKeys, type TypeKey } from "@/lib/catalog"
+import {
+  field,
+  isRowId,
+  oneOf,
+  optionalDate,
+  optionalText,
+  parseForm,
+  rowId,
+  type ActionState,
+} from "@/lib/forms"
+import {
+  ASSET_CONDITIONS,
+  ASSET_STATUSES,
+  canBeAssigned,
+  editableStatuses,
+  isOutOfService,
+  TABLES,
+  type AssetStatus,
+} from "@/lib/itams"
+import {
+  getBrands,
+  getDisabledTypes,
+  getLocations,
+  getSuppliers,
+} from "@/lib/lookups"
+import { openRequestsFor } from "@/lib/requests"
+import { parseSpecs } from "@/lib/specs"
 
 const CHANGED = "This record was changed by someone else. Reload and try again."
 const DUPLICATE_TAG = "Another asset already uses that asset tag."
 
-const optionalDate = z
-  .union([z.literal(""), z.iso.date("Enter a valid date.")])
-  .transform((value) => (value ? `${value}T00:00:00.000+00:00` : null))
-
-const keys = (object: object) => Object.keys(object) as [string, ...string[]]
-
 const assetSchema = z
   .object({
     assetTag: field("an asset tag", 64),
-    type: z.enum(keys(ASSET_TYPES), "Choose a type."),
+    type: z.enum(
+      typeKeys("individual") as [TypeKey, ...TypeKey[]],
+      "Choose a type."
+    ),
     brand: field("a brand", 64),
     model: field("a model", 128),
-    serialNo: field("a serial number", 128),
-    // Missing while assigned: only assigning and returning change that status.
-    status: z.enum(["in_store", "under_repair", "disposed"]).optional(),
-    locationId: z.enum(keys(LOCATIONS), "Choose a location."),
+    serialNo: optionalText("Serial number", 128),
+    status: oneOf(ASSET_STATUSES, "Choose a status."),
+    condition: oneOf(ASSET_CONDITIONS, "Choose a condition."),
+    locationId: field("a location", 36),
+    supplier: optionalText("Supplier", 128),
     purchaseDate: optionalDate,
+    purchasePrice: z
+      .string()
+      .trim()
+      .regex(/^(\d{1,12}(\.\d{1,2})?)?$/, "Enter a price, such as 125000.00.")
+      .transform((value) => (value ? Number(value) : null)),
     warrantyEnd: optionalDate,
+    remarks: optionalText("Remarks", 2000),
   })
   .refine(
     (v) => !v.purchaseDate || !v.warrantyEnd || v.warrantyEnd >= v.purchaseDate,
-    {
-      path: ["warrantyEnd"],
-      message: "The warranty can't end before the purchase date.",
-    }
+    { message: "The warranty can't expire before the purchase date." }
   )
+
+/**
+ * Validates the form. Brand, supplier and location must be on the
+ * administrator's lists, though an asset may keep a value it already has.
+ */
+async function parseAsset(formData: FormData, current?: Asset) {
+  const { data, error } = parseForm(assetSchema, formData)
+  if (error !== undefined) return { error }
+  const [locations, brands, suppliers, disabled] = await Promise.all([
+    getLocations(),
+    getBrands(),
+    getSuppliers(),
+    getDisabledTypes(),
+  ])
+  if (!Object.hasOwn(locations, data.locationId)) {
+    return { error: "Choose a location." }
+  }
+  if (data.brand !== current?.brand && !brands.includes(data.brand)) {
+    return { error: "Choose a brand from the list." }
+  }
+  if (
+    data.supplier &&
+    data.supplier !== current?.supplier &&
+    !suppliers.includes(data.supplier)
+  ) {
+    return { error: "Choose a supplier from the list." }
+  }
+  if (data.type !== current?.type && disabled.includes(data.type)) {
+    return { error: "That type is switched off." }
+  }
+  const { specs, error: specError } = parseSpecs(data.type, formData)
+  if (specError !== undefined) return { error: specError }
+  return {
+    data: { ...data, status: data.status as AssetStatus, specs },
+  }
+}
 
 export async function createAsset(
   _state: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const user = await requirePermission("inventory:edit")
-  const { data, error } = parseForm(assetSchema, formData)
-  if (error !== undefined) return { error }
+  const user = await requirePermission("assets:edit")
+  const { data, error } = await parseAsset(formData)
+  if (!data) return { error }
+  if (!editableStatuses(false).includes(data.status)) {
+    return { error: "Add the asset first, then assign it to a user." }
+  }
 
   const id = ID.unique()
   try {
     await transaction(async (tx) => {
-      await createRow(
-        TABLES.assets,
-        { ...data, status: data.status ?? "in_store" },
-        { rowId: id, transactionId: tx }
-      )
+      await createRow(TABLES.assets, data, { rowId: id, transactionId: tx })
       await audit(
         {
           actorId: user.id,
@@ -93,39 +160,66 @@ export async function updateAsset(
   _state: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const user = await requirePermission("inventory:edit")
-  if (!rowId.safeParse(assetId).success) return { error: "Unknown asset." }
-  const { data, error } = parseForm(assetSchema, formData)
-  if (error !== undefined) return { error }
+  const user = await requirePermission("assets:edit")
+  const current = isRowId(assetId)
+    ? await getRow<Asset>(TABLES.assets, assetId)
+    : null
+  if (!current) return { error: "Unknown asset." }
+  const { data, error } = await parseAsset(formData, current)
+  if (!data) return { error }
 
-  // A disposed device must not keep hold of an IP address.
-  const heldIps =
-    data.status === "disposed"
-      ? (
-          await listRows<IpAddress>(TABLES.ipAddresses, [
-            Query.equal("assetId", assetId),
-          ])
-        ).rows
-      : []
+  // A retired or disposed device gives up its IP addresses and connections.
+  const leaving = isOutOfService(data.status)
+  const heldIps = leaving
+    ? (
+        await listRows<IpAddress>(TABLES.ipAddresses, [
+          Query.equal("assetId", assetId),
+        ])
+      ).rows
+    : []
+  const links = leaving
+    ? [
+        ...(await openLinks("assetId", assetId)),
+        ...(await openLinks("hostId", assetId)),
+      ]
+    : []
 
   try {
     await transaction(async (tx) => {
       const asset = await getRow<Asset>(TABLES.assets, assetId, tx)
-      if (!asset) {
-        throw new Rejected("Unknown asset.")
+      if (!asset) throw new Rejected("Unknown asset.")
+      if (asset.archivedAt) {
+        throw new Rejected("Restore the asset before editing it.")
       }
-      const status =
-        asset.status === "assigned" ? "assigned" : (data.status ?? asset.status)
-      await updateRow(TABLES.assets, assetId, { ...data, status }, tx)
-      if (status === "disposed") {
-        for (const ip of heldIps) {
-          await updateRow(
-            TABLES.ipAddresses,
-            ip.$id,
-            { status: "free", assetId: null },
-            tx
-          )
+      if (asset.requestId) {
+        if (data.status !== "reserved") {
+          throw new Rejected("This asset is reserved for a request.")
         }
+      } else if (
+        !editableStatuses(Boolean(asset.assignedUserId)).includes(data.status)
+      ) {
+        throw new Rejected(
+          asset.assignedUserId
+            ? "Return the asset before changing it to that status."
+            : "Use Assign to give the asset to a user."
+        )
+      }
+      await updateRow(TABLES.assets, assetId, data, tx)
+      for (const ip of heldIps) {
+        await updateRow(
+          TABLES.ipAddresses,
+          ip.$id,
+          { status: "free", assetId: null },
+          tx
+        )
+      }
+      for (const link of links) {
+        await updateRow(
+          TABLES.assetLinks,
+          link.$id,
+          { unlinkedAt: new Date().toISOString() },
+          tx
+        )
       }
       await audit(
         {
@@ -133,7 +227,7 @@ export async function updateAsset(
           action: "asset.update",
           entityType: "asset",
           entityId: assetId,
-          details: `status=${status}`,
+          details: `status=${data.status} condition=${data.condition}`,
         },
         tx
       )
@@ -155,46 +249,32 @@ export async function assignAsset(
   _state: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const user = await requirePermission("inventory:edit")
-  const { data, error } = parseForm(z.object({ userId: rowId }), formData)
-  if (error !== undefined) return { error: "Choose a user." }
-  if (!rowId.safeParse(assetId).success) return { error: "Unknown asset." }
-  if (!(await getRow(TABLES.profiles, data.userId))) {
+  const user = await requirePermission("assets:issue")
+  const target = rowId.safeParse(formData.get("userId"))
+  if (!target.success) return { error: "Choose a user." }
+  if (!isRowId(assetId)) return { error: "Unknown asset." }
+  if (!(await getRow(TABLES.profiles, target.data))) {
     return { error: "Unknown user." }
   }
+  const connected = formData.has("includeConnected")
+    ? await openLinks("hostId", assetId)
+    : []
 
   try {
     await transaction(async (tx) => {
       const asset = await getRow<Asset>(TABLES.assets, assetId, tx)
-      if (asset?.status !== "in_store") {
-        throw new Rejected("Only an asset that is In Store can be assigned.")
+      if (!asset || !canBeAssigned(asset)) {
+        throw new Rejected(
+          "Only an available or reserved asset can be assigned."
+        )
       }
-      await updateRow(
-        TABLES.assets,
-        assetId,
-        { status: "assigned", assignedUserId: data.userId },
-        tx
-      )
-      await createRow(
-        TABLES.assetAssignments,
-        {
-          assetId,
-          userId: data.userId,
-          assignedBy: user.id,
-          assignedAt: new Date().toISOString(),
-        },
-        { transactionId: tx }
-      )
-      await audit(
-        {
-          actorId: user.id,
-          action: "asset.assign",
-          entityType: "asset",
-          entityId: assetId,
-          details: `user=${data.userId}`,
-        },
-        tx
-      )
+      await giveAsset(assetId, target.data, user.id, tx)
+      for (const link of connected) {
+        const item = await getRow<Asset>(TABLES.assets, link.assetId, tx)
+        if (item && canBeAssigned(item)) {
+          await giveAsset(item.$id, target.data, user.id, tx)
+        }
+      }
     })
   } catch (cause) {
     if (cause instanceof Rejected) return { error: cause.message }
@@ -206,42 +286,91 @@ export async function assignAsset(
   return {}
 }
 
-export async function returnAsset(assetId: string): Promise<ActionState> {
-  const user = await requirePermission("inventory:edit")
-  if (!rowId.safeParse(assetId).success) return { error: "Unknown asset." }
+export async function returnAsset(
+  assetId: string,
+  _state: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const user = await requirePermission("assets:issue")
+  if (!isRowId(assetId)) return { error: "Unknown asset." }
 
-  const { rows: open } = await listRows<AssetAssignment>(
-    TABLES.assetAssignments,
-    [Query.equal("assetId", assetId), Query.isNull("returnedAt")]
-  )
+  const connected = formData.has("includeConnected")
+    ? await openLinks("hostId", assetId)
+    : []
+  const open = await openAssignments([
+    assetId,
+    ...connected.map((link) => link.assetId),
+  ])
 
   try {
     await transaction(async (tx) => {
       const asset = await getRow<Asset>(TABLES.assets, assetId, tx)
-      if (asset?.status !== "assigned") {
+      if (!asset?.assignedUserId) {
         throw new Rejected("This asset isn't assigned.")
       }
-      await updateRow(
-        TABLES.assets,
-        assetId,
-        { status: "in_store", assignedUserId: null },
-        tx
-      )
-      for (const assignment of open) {
+      await takeBackAsset(asset, open, user.id, tx)
+      for (const link of connected) {
+        const item = await getRow<Asset>(TABLES.assets, link.assetId, tx)
+        if (item?.assignedUserId === asset.assignedUserId) {
+          await takeBackAsset(item, open, user.id, tx)
+        }
+      }
+    })
+  } catch (cause) {
+    if (cause instanceof Rejected) return { error: cause.message }
+    if (isAppwriteError(cause, 409)) return { error: CHANGED }
+    throw cause
+  }
+
+  revalidatePath("/inventory")
+  return {}
+}
+
+/**
+ * Removes an asset from the register without losing its history. It gives up
+ * its IP addresses and connections.
+ */
+export async function archiveAsset(assetId: string): Promise<ActionState> {
+  const user = await requirePermission("assets:edit")
+  if (!isRowId(assetId)) return { error: "Unknown asset." }
+  if ((await openRequestsFor(assetId)).length > 0) {
+    return { error: "Close the open requests about this asset first." }
+  }
+  const [ips, asItem, asHost] = await Promise.all([
+    listRows<IpAddress>(TABLES.ipAddresses, [Query.equal("assetId", assetId)]),
+    openLinks("assetId", assetId),
+    openLinks("hostId", assetId),
+  ])
+  const now = new Date().toISOString()
+
+  try {
+    await transaction(async (tx) => {
+      const asset = await getRow<Asset>(TABLES.assets, assetId, tx)
+      if (!asset || asset.archivedAt) throw new Rejected(CHANGED)
+      if (asset.assignedUserId || asset.requestId) {
+        throw new Rejected(
+          "An assigned or reserved asset can't be archived. Return it first."
+        )
+      }
+      await updateRow(TABLES.assets, assetId, { archivedAt: now }, tx)
+      for (const ip of ips.rows) {
         await updateRow(
-          TABLES.assetAssignments,
-          assignment.$id,
-          { returnedAt: new Date().toISOString() },
+          TABLES.ipAddresses,
+          ip.$id,
+          { status: "free", assetId: null },
           tx
         )
+      }
+      for (const link of [...asItem, ...asHost]) {
+        await updateRow(TABLES.assetLinks, link.$id, { unlinkedAt: now }, tx)
       }
       await audit(
         {
           actorId: user.id,
-          action: "asset.return",
+          action: "asset.archive",
           entityType: "asset",
           entityId: assetId,
-          details: `user=${asset.assignedUserId}`,
+          details: asset.assetTag,
         },
         tx
       )
@@ -252,6 +381,29 @@ export async function returnAsset(assetId: string): Promise<ActionState> {
     throw cause
   }
 
-  revalidatePath("/inventory")
+  revalidatePath("/inventory", "layout")
+  return {}
+}
+
+export async function restoreAsset(assetId: string): Promise<ActionState> {
+  const user = await requirePermission("assets:edit")
+  if (!isRowId(assetId) || !(await getRow(TABLES.assets, assetId))) {
+    return { error: "Unknown asset." }
+  }
+
+  await transaction(async (tx) => {
+    await updateRow(TABLES.assets, assetId, { archivedAt: null }, tx)
+    await audit(
+      {
+        actorId: user.id,
+        action: "asset.restore",
+        entityType: "asset",
+        entityId: assetId,
+      },
+      tx
+    )
+  })
+
+  revalidatePath("/inventory", "layout")
   return {}
 }

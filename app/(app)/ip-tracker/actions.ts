@@ -1,13 +1,14 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { ID } from "node-appwrite"
+import { ID, Query } from "node-appwrite"
 import { z } from "zod"
 
 import {
   audit,
   createRow,
   getRow,
+  listRows,
   Rejected,
   transaction,
   updateRow,
@@ -17,7 +18,7 @@ import {
 import { isAppwriteError } from "@/lib/appwrite/server"
 import { requirePermission } from "@/lib/auth/user"
 import { parseForm, rowId, type ActionState } from "@/lib/forms"
-import { TABLES, type IpStatus } from "@/lib/itams"
+import { isOutOfService, TABLES, type IpStatus } from "@/lib/itams"
 
 const CHANGED =
   "This address was changed by someone else. Reload and try again."
@@ -99,8 +100,8 @@ async function changeIp(
       }
       if (to.assetId) {
         const asset = await getRow<Asset>(TABLES.assets, to.assetId, tx)
-        if (!asset || asset.status === "disposed") {
-          throw new Rejected("Choose a device that is not disposed.")
+        if (!asset || asset.archivedAt || isOutOfService(asset.status)) {
+          throw new Rejected("Choose a device that is still in service.")
         }
       }
       await updateRow(TABLES.ipAddresses, ipId, to, tx)
@@ -122,6 +123,7 @@ async function changeIp(
   }
 
   revalidatePath("/ip-tracker")
+  revalidatePath("/inventory", "layout")
   return {}
 }
 
@@ -137,6 +139,32 @@ export async function assignIp(
     ipId,
     ["free"],
     { status: "assigned", assetId: assetId.data },
+    "ip.assign"
+  )
+}
+
+/** Assigns the free address typed or picked on a device's page. */
+export async function assignAddress(
+  assetId: string,
+  _state: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  await requirePermission("ip:manage")
+  if (!rowId.safeParse(assetId).success) return { error: "Unknown device." }
+  const wanted = address.safeParse(formData.get("address"))
+  if (!wanted.success) return { error: wanted.error.issues[0].message }
+  const { rows } = await listRows<IpAddress>(TABLES.ipAddresses, [
+    Query.equal("ip", wanted.data),
+  ])
+  const ip = rows[0]
+  if (!ip) return { error: `${wanted.data} isn't in the IP list.` }
+  if (ip.status !== "free") {
+    return { error: `${ip.ip} is already ${ip.status}.` }
+  }
+  return changeIp(
+    ip.$id,
+    ["free"],
+    { status: "assigned", assetId },
     "ip.assign"
   )
 }

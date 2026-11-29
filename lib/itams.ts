@@ -10,10 +10,19 @@ export const TABLES = {
   assetAssignments: "asset_assignments",
   ipAddresses: "ip_addresses",
   auditLogs: "audit_logs",
+  assetLinks: "asset_links",
+  assetFiles: "asset_files",
+  stockItems: "stock_items",
+  stockMovements: "stock_movements",
+  requests: "requests",
+  notifications: "notifications",
+  brands: "brands",
+  suppliers: "suppliers",
+  settings: "settings",
 } as const
 
-/** The eight divisions from the SRS. The key is used as the row ID. */
-export const LOCATIONS = {
+/** The eight divisions from the SRS, added when the register is first set up. */
+export const DEFAULT_LOCATIONS = {
   "dg-office": "DG Office",
   it: "IT",
   planning: "Planning",
@@ -24,41 +33,113 @@ export const LOCATIONS = {
   hr: "HR",
 } as const
 
-/** Roles backed by an Appwrite team with the same ID. Others are "normal". */
+/**
+ * Roles granted on top of USER, which every registered person has. Each one is
+ * an Appwrite team, and a person can be in several.
+ */
 export const ROLE_TEAMS = {
-  admin: "Admin",
-  it: "IT Division User",
-  store: "Store User",
+  ADMIN: { teamId: "admin", name: "Administrator" },
+  MANAGER: { teamId: "it", name: "Manager" },
+  STORE_MANAGER: { teamId: "store", name: "Store Manager" },
 } as const
 
-export type Role = keyof typeof ROLE_TEAMS | "normal"
+export type GrantedRole = keyof typeof ROLE_TEAMS
+export type Role = "USER" | GrantedRole
 
 export const ROLE_LABELS: Record<Role, string> = {
-  ...ROLE_TEAMS,
-  normal: "Normal User",
+  USER: "User",
+  ADMIN: ROLE_TEAMS.ADMIN.name,
+  MANAGER: ROLE_TEAMS.MANAGER.name,
+  STORE_MANAGER: ROLE_TEAMS.STORE_MANAGER.name,
 }
 
-export const ASSET_TYPES = {
-  desktop: "Desktop PC",
-  monitor: "Monitor",
-  laptop: "Laptop",
-  keyboard: "Keyboard",
-  mouse: "Mouse",
-  printer: "Printer",
-  ups: "UPS",
+export const roleNames = (roles: readonly Role[]) =>
+  roles
+    .filter((role) => role !== "USER" || roles.length === 1)
+    .map((role) => ROLE_LABELS[role])
+    .join(", ")
+
+/** Storage bucket for asset photos, invoices and warranty documents. */
+export const FILE_BUCKET_ID = "asset_files"
+export const FILE_MAX_BYTES = 10 * 1024 * 1024
+export const FILE_EXTENSIONS = [
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "pdf",
+  "docx",
+  "xlsx",
+]
+
+export const FILE_KINDS = {
+  photo: "Photo",
+  invoice: "Invoice",
+  warranty: "Warranty document",
   other: "Other",
 } as const
 
-export type AssetType = keyof typeof ASSET_TYPES
+export type FileKind = keyof typeof FILE_KINDS
 
 export const ASSET_STATUSES = {
-  in_store: "In Store",
+  available: "Available",
   assigned: "Assigned",
-  under_repair: "Under Repair",
+  reserved: "Reserved",
+  under_repair: "Under repair",
+  retired: "Retired",
   disposed: "Disposed",
+  missing: "Missing",
 } as const
 
 export type AssetStatus = keyof typeof ASSET_STATUSES
+
+export const ASSET_CONDITIONS = {
+  new: "Brand new",
+  good: "Good",
+  fair: "Fair",
+  poor: "Poor",
+  faulty: "Faulty",
+  beyond_repair: "Beyond repair",
+} as const
+
+export type AssetCondition = keyof typeof ASSET_CONDITIONS
+
+/**
+ * Statuses an edit may set. While someone holds the asset, it must be returned
+ * before it can leave their care. Only assigning sets "assigned" otherwise.
+ */
+export function editableStatuses(held: boolean): AssetStatus[] {
+  return held
+    ? ["assigned", "under_repair", "missing"]
+    : [
+        "available",
+        "reserved",
+        "under_repair",
+        "retired",
+        "disposed",
+        "missing",
+      ]
+}
+
+/** Out of service: no IP address, connections or new holder. */
+export function isOutOfService(status: AssetStatus) {
+  return status === "retired" || status === "disposed"
+}
+
+/** Free to hand to someone now: not held, reserved for a request or archived. */
+export function canBeAssigned(asset: {
+  status: AssetStatus
+  assignedUserId: string | null
+  requestId: string | null
+  archivedAt: string | null
+}) {
+  return (
+    !asset.assignedUserId &&
+    !asset.requestId &&
+    !asset.archivedAt &&
+    (asset.status === "available" || asset.status === "reserved")
+  )
+}
 
 export const IP_STATUSES = {
   free: "Free",
@@ -68,14 +149,57 @@ export const IP_STATUSES = {
 
 export type IpStatus = keyof typeof IP_STATUSES
 
-export type Permission = "inventory:view" | "inventory:edit" | "ip:manage"
+export const REQUEST_KINDS = {
+  new: "New device",
+  replacement: "Replacement",
+  fault: "Fault report",
+  return: "Return",
+} as const
+
+export type RequestKind = keyof typeof REQUEST_KINDS
+
+export const REQUEST_STATUSES = {
+  pending: "Pending",
+  configuring: "With IT for setup",
+  ready: "Ready to collect",
+  completed: "Completed",
+  declined: "Declined",
+  cancelled: "Cancelled",
+} as const
+
+export type RequestStatus = keyof typeof REQUEST_STATUSES
+
+/** Requests that still need someone to act. */
+export const OPEN_STATUSES: RequestStatus[] = [
+  "pending",
+  "configuring",
+  "ready",
+]
+
+export type Permission =
+  | "assets:view"
+  | "assets:edit"
+  | "assets:issue"
+  | "stock:manage"
+  | "requests:handle"
+  | "ip:manage"
+  | "tasks:handle"
+  | "system:manage"
 
 const PERMISSIONS: Record<Permission, readonly Role[]> = {
-  "inventory:view": ["store", "it", "admin"],
-  "inventory:edit": ["store", "admin"],
-  "ip:manage": ["it", "admin"],
+  "assets:view": ["MANAGER", "STORE_MANAGER", "ADMIN"],
+  // Add, edit, archive, attach files and connect equipment.
+  "assets:edit": ["MANAGER", "ADMIN"],
+  // Hand devices to users and take them back.
+  "assets:issue": ["STORE_MANAGER", "ADMIN"],
+  "stock:manage": ["STORE_MANAGER", "ADMIN"],
+  "requests:handle": ["STORE_MANAGER", "ADMIN"],
+  "ip:manage": ["MANAGER", "ADMIN"],
+  "tasks:handle": ["MANAGER", "ADMIN"],
+  // Users, roles, lookup lists, settings and audit logs.
+  "system:manage": ["ADMIN"],
 }
 
-export function can(role: Role, permission: Permission) {
-  return PERMISSIONS[permission].includes(role)
+export function can(roles: readonly Role[], permission: Permission) {
+  return PERMISSIONS[permission].some((role) => roles.includes(role))
 }

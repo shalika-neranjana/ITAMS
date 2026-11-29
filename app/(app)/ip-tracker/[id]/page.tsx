@@ -16,7 +16,8 @@ import {
   type Profile,
 } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
-import { ASSET_TYPES, TABLES } from "@/lib/itams"
+import { TYPES } from "@/lib/catalog"
+import { isOutOfService, TABLES } from "@/lib/itams"
 
 export const metadata: Metadata = { title: "IP address" }
 
@@ -37,7 +38,7 @@ export default async function IpAddressPage({
   const names = new Map(profiles.map((p): [string, string] => [p.$id, p.name]))
   const label = (asset: Asset) => {
     const holder = asset.assignedUserId && names.get(asset.assignedUserId)
-    return `${asset.assetTag}: ${ASSET_TYPES[asset.type]}, ${asset.brand} ${asset.model}${holder ? ` (${holder})` : ""}`
+    return `${asset.assetTag}: ${TYPES[asset.type].label}, ${asset.brand} ${asset.model}${holder ? ` (${holder})` : ""}`
   }
   const device = assets.find((a) => a.$id === ip.assetId)
 
@@ -67,7 +68,7 @@ export default async function IpAddressPage({
                 label="Device"
                 name="assetId"
                 options={assets
-                  .filter((a) => a.status !== "disposed")
+                  .filter((a) => !a.archivedAt && !isOutOfService(a.status))
                   .map((a): [string, string] => [a.$id, label(a)])}
                 placeholder="Choose a device"
                 required

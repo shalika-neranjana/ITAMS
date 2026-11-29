@@ -4,7 +4,9 @@ import {
   Account,
   AppwriteException,
   Client,
+  Storage,
   TablesDB,
+  Teams,
   Users,
 } from "node-appwrite"
 
@@ -39,7 +41,9 @@ export function createAdminClient() {
   )
   return {
     account: new Account(client),
+    storage: new Storage(client),
     tablesDB: new TablesDB(client),
+    teams: new Teams(client),
     users: new Users(client),
   }
 }

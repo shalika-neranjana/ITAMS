@@ -1,15 +1,20 @@
-// Sets a registered user's role. Use it to create the first Admin.
-// Run with: pnpm appwrite:role <email> <admin|it|store|normal>
+// Sets a registered user's roles. Use it to create the first Administrator.
+// Everyone has USER; list the extra roles to give, or none to remove them all.
+// Run with: pnpm appwrite:role <email> [admin] [manager] [store_manager]
 import { ID, Query, TablesDB, Teams, Users } from "node-appwrite"
 
 import { DATABASE_ID, ROLE_TEAMS, TABLES } from "../lib/itams.ts"
 import { client } from "./appwrite-client.ts"
 
-const [email, role] = process.argv.slice(2)
-const roles = [...Object.keys(ROLE_TEAMS), "normal"]
+const [email, ...requested] = process.argv.slice(2)
+const wanted = requested
+  .map((role) => role.toUpperCase())
+  .filter((role) => role !== "USER")
 
-if (!email || !role || !roles.includes(role)) {
-  console.error(`Usage: pnpm appwrite:role <email> <${roles.join("|")}>`)
+if (!email || wanted.some((role) => !Object.hasOwn(ROLE_TEAMS, role))) {
+  console.error(
+    "Usage: pnpm appwrite:role <email> [admin] [manager] [store_manager]"
+  )
   process.exit(1)
 }
 
@@ -28,25 +33,21 @@ if (!profile) {
   process.exit(1)
 }
 
-// A user holds exactly one role, so remove other role memberships first.
 const { memberships } = await users.listMemberships({ userId: profile.$id })
-for (const membership of memberships) {
-  if (membership.teamId in ROLE_TEAMS && membership.teamId !== role) {
-    await teams.deleteMembership({
-      teamId: membership.teamId,
-      membershipId: membership.$id,
+for (const [role, { teamId }] of Object.entries(ROLE_TEAMS)) {
+  const membership = memberships.find((m) => m.teamId === teamId)
+  if (wanted.includes(role) && !membership) {
+    await teams.createMembership({
+      teamId,
+      userId: profile.$id,
+      roles: ["member"],
     })
+  } else if (!wanted.includes(role) && membership) {
+    await teams.deleteMembership({ teamId, membershipId: membership.$id })
   }
 }
 
-if (role !== "normal" && !memberships.some((m) => m.teamId === role)) {
-  await teams.createMembership({
-    teamId: role,
-    userId: profile.$id,
-    roles: ["member"],
-  })
-}
-
+const roles = ["USER", ...wanted].join(", ")
 await tablesDB.createRow({
   databaseId: DATABASE_ID,
   tableId: TABLES.auditLogs,
@@ -56,8 +57,8 @@ await tablesDB.createRow({
     action: "role.set",
     entityType: "user",
     entityId: profile.$id,
-    details: `role=${role}`,
+    details: `roles=${roles}`,
   },
 })
 
-console.log(`Role set to ${role}.`)
+console.log(`Roles set to ${roles}.`)

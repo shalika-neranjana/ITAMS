@@ -9,7 +9,7 @@ import { requirePermission } from "@/lib/auth/user"
 export const metadata: Metadata = { title: "Add asset" }
 
 export default async function NewAssetPage() {
-  await requirePermission("inventory:edit")
+  await requirePermission("assets:edit")
 
   return (
     <>

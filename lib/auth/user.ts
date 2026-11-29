@@ -10,7 +10,13 @@ import {
   isAppwriteError,
 } from "@/lib/appwrite/server"
 import { getSessionSecret } from "@/lib/auth/session"
-import { can, TABLES, type Permission, type Role } from "@/lib/itams"
+import {
+  can,
+  ROLE_TEAMS,
+  TABLES,
+  type Permission,
+  type Role,
+} from "@/lib/itams"
 
 /** The Appwrite account behind the session cookie, if the session is valid. */
 export const getAccount = cache(async () => {
@@ -24,16 +30,18 @@ export const getAccount = cache(async () => {
   }
 })
 
-/** Team membership is the only source of a user's role. */
-async function getRole(userId: string): Promise<Role> {
+/** Team membership is the only source of a user's extra roles. */
+export async function getRoles(userId: string): Promise<Role[]> {
   const { memberships } = await createAdminClient().users.listMemberships({
     userId,
   })
   const teams = new Set(memberships.map((m) => m.teamId))
-  if (teams.has("admin")) return "admin"
-  if (teams.has("it")) return "it"
-  if (teams.has("store")) return "store"
-  return "normal"
+  return [
+    "USER",
+    ...Object.entries(ROLE_TEAMS)
+      .filter(([, team]) => teams.has(team.teamId))
+      .map(([role]) => role as Role),
+  ]
 }
 
 export const getCurrentUser = cache(async () => {
@@ -47,7 +55,7 @@ export const getCurrentUser = cache(async () => {
     name: profile.name,
     email: profile.email,
     locationId: profile.locationId,
-    role: await getRole(account.$id),
+    roles: await getRoles(account.$id),
   }
 })
 
@@ -60,6 +68,6 @@ export async function requireUser() {
 /** Call in every protected page and server action. */
 export async function requirePermission(permission: Permission) {
   const user = await requireUser()
-  if (!can(user.role, permission)) redirect("/dashboard?denied=1")
+  if (!can(user.roles, permission)) redirect("/dashboard?denied=1")
   return user
 }

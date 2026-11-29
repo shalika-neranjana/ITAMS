@@ -33,10 +33,13 @@ export function PageHeader({
 
 export function AssetStatusBadge({ status }: { status: AssetStatus }) {
   const variant = {
-    in_store: "secondary",
+    available: "secondary",
     assigned: "default",
+    reserved: "outline",
     under_repair: "outline",
+    retired: "secondary",
     disposed: "destructive",
+    missing: "destructive",
   } as const
   return <Badge variant={variant[status]}>{ASSET_STATUSES[status]}</Badge>
 }
