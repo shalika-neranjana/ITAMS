@@ -35,6 +35,24 @@ function storageText(disks = []) {
   return clip(parts.join(" + "), 200)
 }
 
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
+const isMask = (m) =>
+  IPV4.test(m) &&
+  /^1+0*$/.test(m.split(".").map((x) => Number(x).toString(2).padStart(8, "0")).join(""))
+
+/** The PC's usable IPv4 addresses (no loopback / link-local), with mask and gateway. */
+function currentAddresses(p) {
+  const out = new Map()
+  for (const nic of p.network ?? []) {
+    const gateway = (nic.gateway ?? []).find((g) => IPV4.test(g)) ?? "0.0.0.0"
+    for (const a of nic.addresses ?? []) {
+      if (!IPV4.test(a.ip) || /^(127\.|169\.254\.|0\.)/.test(a.ip)) continue
+      out.set(a.ip, { ip: a.ip, subnet: isMask(a.mask) ? a.mask : "255.255.255.0", gateway })
+    }
+  }
+  return [...out.values()]
+}
+
 export default async ({ req, res, log, error }) => {
   if (req.method !== "POST") return res.json({ error: "POST only" }, 405)
 
@@ -77,16 +95,43 @@ export default async ({ req, res, log, error }) => {
   const type = pickType(p)
   const hardware = { type, brand, model, serialNo: identity, specs: JSON.stringify(specs) }
 
-  const audit = (id, action, details) =>
+  const audit = (id, action, details, entityType = "asset") =>
     db.createRow({
       databaseId: DATABASE_ID,
       tableId: "audit_logs",
       rowId: "unique()",
-      data: { actorId: "pc-agent", action, entityType: "asset", entityId: id, details: clip(details, 1024) },
+      data: { actorId: "pc-agent", action, entityType, entityId: id, details: clip(details, 1024) },
     })
 
   const ips = (p.network ?? []).flatMap((n) => n.ipv4 ?? []).join(",")
   const details = `host=${specs.hostname} ip=${ips} user=${clip(p.currentUser, 100)}`
+
+  const T = (tableId) => ({ databaseId: DATABASE_ID, tableId })
+
+  /** Records the PC's current IPs on the asset and releases ones it no longer has. */
+  async function syncIps(id) {
+    const current = currentAddresses(p)
+    const held = await db.listRows({ ...T("ip_addresses"), queries: [Query.equal("assetId", id), Query.limit(100)] })
+    const keep = new Set(current.map((c) => c.ip))
+    for (const row of held.rows) {
+      if (keep.has(row.ip)) continue
+      await db.updateRow({ ...T("ip_addresses"), rowId: row.$id, data: { status: "free", assetId: null } })
+      await audit(row.$id, "ip.scan.release", `${row.ip} no longer on ${specs.hostname}`, "ip")
+    }
+    for (const c of current) {
+      const found = await db.listRows({ ...T("ip_addresses"), queries: [Query.equal("ip", c.ip), Query.limit(1)] })
+      const row = found.rows[0]
+      if (!row) {
+        const made = await db.createRow({ ...T("ip_addresses"), rowId: "unique()", data: { ...c, status: "assigned", assetId: id } })
+        await audit(made.$id, "ip.scan.create", `${c.ip} on ${specs.hostname}`, "ip")
+      } else if (row.assetId !== id || row.status !== "assigned" || row.subnet !== c.subnet || row.gateway !== c.gateway) {
+        await db.updateRow({ ...T("ip_addresses"), rowId: row.$id, data: { ...c, status: "assigned", assetId: id } })
+        const from = row.assetId && row.assetId !== id ? ` (was on asset ${row.assetId})` : ""
+        await audit(row.$id, "ip.scan.assign", `${c.ip} on ${specs.hostname}${from}`, "ip")
+      }
+    }
+    return current.map((c) => c.ip)
+  }
 
   // 1. Already registered under this id -> refresh hardware fields only.
   let existingId = null
@@ -111,7 +156,10 @@ export default async ({ req, res, log, error }) => {
   if (existingId) {
     await db.updateRow({ databaseId: DATABASE_ID, tableId: "assets", rowId: existingId, data: hardware })
     await audit(existingId, "asset.scan", details)
-    return res.json({ ok: true, action: "updated", assetId: existingId, assetTag: baseTag })
+    const current = await db.getRow({ ...T("assets"), rowId: existingId })
+    const active = !current.archivedAt && !["retired", "disposed"].includes(current.status)
+    const ipAddresses = active ? await syncIps(existingId) : []
+    return res.json({ ok: true, action: "updated", assetId: existingId, assetTag: current.assetTag, ipAddresses })
   }
 
   // 3. New PC. Keep brand list tidy and pick a valid location.
@@ -147,6 +195,7 @@ export default async ({ req, res, log, error }) => {
     },
   })
   await audit(assetId, "asset.scan.create", details)
+  const ipAddresses = await syncIps(assetId)
   log(`created ${baseTag}`)
-  return res.json({ ok: true, action: "created", assetId, assetTag: baseTag }, 201)
+  return res.json({ ok: true, action: "created", assetId, assetTag: baseTag, ipAddresses }, 201)
 }

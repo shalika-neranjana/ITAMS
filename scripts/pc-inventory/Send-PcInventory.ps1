@@ -53,7 +53,13 @@ $nics = @(Get-CimInstance Win32_NetworkAdapterConfiguration |
       description = $_.Description
       mac         = $_.MACAddress
       ipv4        = @($_.IPAddress | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' })
-      gateway     = @($_.DefaultIPGateway)
+      # IPv4 address with its subnet mask (the two arrays line up by index)
+      addresses   = @(for ($i = 0; $i -lt @($_.IPAddress).Count; $i++) {
+        if (@($_.IPAddress)[$i] -match '^\d{1,3}(\.\d{1,3}){3}$') {
+          [pscustomobject]@{ ip = @($_.IPAddress)[$i]; mask = @($_.IPSubnet)[$i] }
+        }
+      })
+      gateway     = @($_.DefaultIPGateway | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' })
       dhcp        = [bool]$_.DHCPEnabled
     }
   })
@@ -100,4 +106,4 @@ $result = Invoke-RestMethod -Method Post -Uri $Endpoint -Body $body `
   -ContentType 'application/json; charset=utf-8' `
   -Headers @{ 'x-ingest-token' = $Token } -TimeoutSec 60
 
-Write-Host "ITAMS: $($result.action) asset $($result.assetTag) ($($result.assetId))"
+Write-Host "ITAMS: $($result.action) asset $($result.assetTag) ($($result.assetId)); IP: $(@($result.ipAddresses) -join ', ')"
