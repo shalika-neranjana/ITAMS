@@ -1,9 +1,11 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Query } from "node-appwrite"
 
 import { assignIp, releaseIp, reserveIp } from "@/app/(app)/ip-tracker/actions"
 import { ActionForm } from "@/components/action-form"
+import { Section } from "@/components/data-display"
 import { SelectField } from "@/components/form-field"
 import { IpStatusBadge, PageHeader } from "@/components/page-parts"
 import {
@@ -50,10 +52,29 @@ export default async function IpAddressPage({
         <IpStatusBadge status={ip.status} />
       </PageHeader>
 
-      <div className="flex max-w-lg flex-col gap-4 text-sm">
+      <Section
+        title={ip.status === "free" ? "Assign or reserve" : "Release"}
+        className="max-w-xl"
+      >
         {ip.status === "assigned" && (
           <p>
-            Assigned to {device ? label(device) : "a device that was removed"}.
+            Assigned to{" "}
+            {device ? (
+              <Link
+                href={`/inventory/${device.$id}`}
+                className="text-link hover:underline"
+              >
+                {label(device)}
+              </Link>
+            ) : (
+              "a device that was removed"
+            )}
+            .
+          </p>
+        )}
+        {ip.status === "reserved" && (
+          <p className="text-muted-foreground">
+            Reserved: kept back from being assigned.
           </p>
         )}
         {ip.status === "free" ? (
@@ -62,6 +83,7 @@ export default async function IpAddressPage({
               key="assign"
               action={assignIp.bind(null, ip.$id)}
               submitLabel="Assign address"
+              successMessage={`${ip.ip} assigned.`}
             >
               <SelectField
                 label="Device"
@@ -77,7 +99,9 @@ export default async function IpAddressPage({
               key="reserve"
               action={reserveIp.bind(null, ip.$id)}
               submitLabel="Reserve address"
+              successMessage={`${ip.ip} reserved.`}
               variant="outline"
+              className="border-t pt-4"
             />
           </>
         ) : (
@@ -85,10 +109,18 @@ export default async function IpAddressPage({
             key="release"
             action={releaseIp.bind(null, ip.$id)}
             submitLabel="Mark as free"
+            successMessage={`${ip.ip} is free.`}
             variant="outline"
+            confirm={{
+              title: `Mark ${ip.ip} as free?`,
+              description:
+                ip.status === "assigned"
+                  ? "It is removed from its device and can be given to another."
+                  : "It can then be assigned to a device.",
+            }}
           />
         )}
-      </div>
+      </Section>
     </>
   )
 }

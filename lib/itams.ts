@@ -204,3 +204,16 @@ const PERMISSIONS: Record<Permission, readonly Role[]> = {
 export function can(roles: readonly Role[], permission: Permission) {
   return PERMISSIONS[permission].some((role) => roles.includes(role))
 }
+
+/** Raster images that may be shown in the page, by extension. */
+const PREVIEWS: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+}
+
+/** The image type to preview a file as, if it is one. */
+export function previewType(name: string): string | undefined {
+  return PREVIEWS[name.split(".").pop()?.toLowerCase() ?? ""]
+}

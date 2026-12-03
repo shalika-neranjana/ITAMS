@@ -1,16 +1,15 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { Query } from "node-appwrite"
 
 import { DataTable } from "@/components/data-display"
 import { SelectField } from "@/components/form-field"
+import { FilterBar } from "@/components/list-controls"
 import {
   PAGE_SIZE,
   PageHeader,
   pageNumber,
   Pagination,
 } from "@/components/page-parts"
-import { Button, buttonVariants } from "@/components/ui/button"
 import { listRows, type AuditLog } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
 import { formatDateTime } from "@/lib/format"
@@ -55,36 +54,36 @@ export default async function AuditLogsPage({
   return (
     <>
       <PageHeader title="Audit Logs" description="System activity" />
-      <form key={entity ?? ""} className="flex flex-wrap items-end gap-3">
+      <FilterBar key={entity ?? ""}>
         <SelectField
           label="Records"
           name="entity"
+          className="w-full sm:w-48 [&_label]:sr-only"
           options={ENTITIES}
           placeholder="All records"
           defaultValue={entity ?? ""}
         />
-        <Button type="submit" variant="secondary">
-          Filter
-        </Button>
-        <Link
-          href="/audit-logs"
-          className={buttonVariants({ variant: "ghost" })}
-        >
-          Clear
-        </Link>
-      </form>
+      </FilterBar>
       <DataTable
         columns={["Date", "Who", "Action", "Record", "Details"]}
         empty="No activity found."
         rows={rows.map((entry) => ({
           key: entry.$id,
           cells: [
-            formatDateTime(entry.$createdAt),
+            <time
+              key="date"
+              dateTime={entry.$createdAt}
+              className="whitespace-nowrap"
+            >
+              {formatDateTime(entry.$createdAt)}
+            </time>,
             entry.actorId === "script"
               ? "Setup script"
               : (names.get(entry.actorId) ?? "Unknown"),
-            entry.action,
-            <span key="record" className="font-mono">
+            <code key="action" className="bg-muted px-1 py-0.5 text-xs">
+              {entry.action}
+            </code>,
+            <span key="record" className="font-mono text-xs">
               {entry.entityType} {entry.entityId}
             </span>,
             entry.details || "—",

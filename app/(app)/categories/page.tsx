@@ -24,10 +24,14 @@ export default async function CategoriesPage() {
         key={disabled.join()}
         action={saveCategories}
         submitLabel="Save"
+        successMessage="Categories saved."
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {Object.entries(CATEGORIES).map(([key, category]) => (
-            <fieldset key={key} className="flex flex-col gap-2 border p-3">
+            <fieldset
+              key={key}
+              className="flex flex-col gap-2 border bg-card p-4 pt-2"
+            >
               <legend className="px-1 text-xs font-semibold">
                 {category.label}
               </legend>

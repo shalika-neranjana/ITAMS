@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
-import { DataTable } from "@/components/data-display"
+import { DataTable, Section } from "@/components/data-display"
 import {
   PAGE_SIZE,
   PageHeader,
@@ -76,59 +76,80 @@ export default async function MovementsPage({
         description="Issue, transfer and return history"
       />
 
-      <h2 className="text-sm font-semibold">Devices</h2>
-      <DataTable
-        columns={["Date", "Movement", "Device", "User", "Recorded by"]}
-        empty="No device movements yet."
-        rows={devices.rows.map((entry) => ({
-          key: entry.$id,
-          cells: [
-            formatDateTime(entry.$createdAt),
-            MOVEMENTS[entry.action],
-            <Link
-              key="device"
-              href={`/inventory/${entry.entityId}`}
-              className="text-link underline"
-            >
-              {assets.get(entry.entityId)?.assetTag ?? "Unknown"}
-            </Link>,
-            person(entry.details),
-            names.get(entry.actorId) ?? "Unknown",
-          ],
-        }))}
-      />
-      <Pagination
-        path="/movements"
-        params={{}}
-        page={page}
-        total={devices.total}
-      />
-
-      <h2 className="text-sm font-semibold">Latest quantity changes</h2>
-      <DataTable
-        columns={["Date", "Item", "Change", "Balance", "Reason", "Recorded by"]}
-        empty="No quantity changes yet."
-        rows={quantities.rows.map((entry) => {
-          const item = items.get(entry.itemId)
-          return {
+      <Section title="Devices">
+        <DataTable
+          columns={["Date", "Movement", "Device", "User", "Recorded by"]}
+          empty="No device movements yet."
+          rows={devices.rows.map((entry) => ({
             key: entry.$id,
             cells: [
               formatDateTime(entry.$createdAt),
+              MOVEMENTS[entry.action],
               <Link
-                key="item"
-                href={`/inventory/bulk/${entry.itemId}`}
-                className="text-link underline"
+                key="device"
+                href={`/inventory/${entry.entityId}`}
+                className="text-link hover:underline"
               >
-                {item ? TYPES[item.type].label : "Unknown"}
+                {assets.get(entry.entityId)?.assetTag ?? "Unknown"}
               </Link>,
-              entry.change > 0 ? `+${entry.change}` : entry.change,
-              entry.balance,
-              entry.reason,
+              person(entry.details),
               names.get(entry.actorId) ?? "Unknown",
             ],
-          }
-        })}
-      />
+          }))}
+        />
+        <Pagination
+          path="/movements"
+          params={{}}
+          page={page}
+          total={devices.total}
+        />
+      </Section>
+
+      <Section
+        title="Latest quantity changes"
+        description="The 50 most recent changes to bulk items"
+      >
+        <DataTable
+          columns={[
+            "Date",
+            "Item",
+            "Change",
+            "Balance",
+            "Reason",
+            "Recorded by",
+          ]}
+          empty="No quantity changes yet."
+          rows={quantities.rows.map((entry) => {
+            const item = items.get(entry.itemId)
+            return {
+              key: entry.$id,
+              cells: [
+                formatDateTime(entry.$createdAt),
+                <Link
+                  key="item"
+                  href={`/inventory/bulk/${entry.itemId}`}
+                  className="text-link hover:underline"
+                >
+                  {item ? TYPES[item.type].label : "Unknown"}
+                </Link>,
+                <span
+                  key="change"
+                  className={
+                    entry.change > 0
+                      ? "font-medium text-success tabular-nums"
+                      : "font-medium text-destructive tabular-nums"
+                  }
+                >
+                  {entry.change > 0 ? `+${entry.change}` : entry.change}
+                </span>,
+                entry.balance,
+                entry.reason,
+                names.get(entry.actorId) ?? "Unknown",
+              ],
+            }
+          })}
+        />
+      </Section>
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { PlugIcon, UnplugIcon } from "lucide-react"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
@@ -7,6 +8,7 @@ import {
 } from "@/app/(app)/inventory/link-actions"
 import { ActionForm } from "@/components/action-form"
 import { DataTable, Section } from "@/components/data-display"
+import { FormDialog } from "@/components/form-dialog"
 import { CheckboxField, SelectField } from "@/components/form-field"
 import {
   listAllRows,
@@ -44,7 +46,7 @@ export async function Connections({
   const name = (id: string) => {
     const other = byId.get(id)
     return other ? (
-      <Link href={`/inventory/${id}`} className="text-link underline">
+      <Link href={`/inventory/${id}`} className="text-link hover:underline">
         {other.assetTag} ({TYPES[other.type].label})
       </Link>
     ) : (
@@ -67,8 +69,43 @@ export async function Connections({
       !a.archivedAt
   )
 
+  const canConnect = editable && !isOutOfService(asset.status)
+
   return (
-    <Section title="Connected equipment">
+    <Section
+      title="Connected equipment"
+      description="What it plugs into and what plugs into it"
+      actions={
+        canConnect && (
+          <FormDialog
+            label="Connect"
+            icon={<PlugIcon aria-hidden />}
+            variant="outline"
+            size="sm"
+            title={`Connect equipment to ${asset.assetTag}`}
+            description="Only equipment in service and not already connected is listed."
+          >
+            <ActionForm
+              action={connectAsset.bind(null, asset.$id)}
+              submitLabel="Connect"
+              successMessage="Equipment connected."
+              resetOnSuccess
+            >
+              <SelectField
+                label="Equipment"
+                name="assetId"
+                options={candidates.map((a): [string, string] => [
+                  a.$id,
+                  `${a.assetTag}: ${TYPES[a.type].label}, ${a.brand} ${a.model}`,
+                ])}
+                placeholder="Choose equipment"
+                required
+              />
+            </ActionForm>
+          </FormDialog>
+        )
+      }
+    >
       {open.length === 0 && (
         <p className="text-muted-foreground">Nothing is connected.</p>
       )}
@@ -87,42 +124,32 @@ export async function Connections({
               </span>
             </span>
             {editable && (
-              <ActionForm
-                action={disconnectAsset.bind(null, link.$id)}
-                submitLabel="Disconnect"
-                variant="outline"
-                className="flex-row flex-wrap items-center"
+              <FormDialog
+                label="Disconnect"
+                icon={<UnplugIcon aria-hidden />}
+                variant="ghost"
+                size="sm"
+                title="Disconnect this equipment?"
+                description="The connection is kept in the history."
               >
-                <CheckboxField
-                  label="Return the item if it has the same user"
-                  name="returnToStore"
-                  defaultChecked
-                />
-              </ActionForm>
+                <ActionForm
+                  action={disconnectAsset.bind(null, link.$id)}
+                  submitLabel="Disconnect"
+                  successMessage="Equipment disconnected."
+                  variant="destructive"
+                >
+                  <CheckboxField
+                    label="Return the item to the store if it has the same user"
+                    name="returnToStore"
+                    id={`return-${link.$id}`}
+                    defaultChecked
+                  />
+                </ActionForm>
+              </FormDialog>
             )}
           </li>
         ))}
       </ul>
-
-      {editable && !isOutOfService(asset.status) && (
-        <ActionForm
-          action={connectAsset.bind(null, asset.$id)}
-          submitLabel="Connect"
-          resetOnSuccess
-          className="max-w-lg"
-        >
-          <SelectField
-            label={`Connect equipment to ${asset.assetTag}`}
-            name="assetId"
-            options={candidates.map((a): [string, string] => [
-              a.$id,
-              `${a.assetTag}: ${TYPES[a.type].label}, ${a.brand} ${a.model}`,
-            ])}
-            placeholder="Choose equipment"
-            required
-          />
-        </ActionForm>
-      )}
 
       {past.length > 0 && (
         <>

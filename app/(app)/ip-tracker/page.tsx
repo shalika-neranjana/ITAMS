@@ -1,27 +1,23 @@
+import { NetworkIcon, PlusIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
 import { addIp } from "@/app/(app)/ip-tracker/actions"
 import { ActionForm } from "@/components/action-form"
+import { DataTable } from "@/components/data-display"
+import { FormDialog } from "@/components/form-dialog"
 import { SelectField, TextField } from "@/components/form-field"
 import {
+  EmptyState,
   IpStatusBadge,
+  LinkTabs,
   PAGE_SIZE,
   PageHeader,
   pageNumber,
   Pagination,
 } from "@/components/page-parts"
 import { buttonVariants } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import {
   listRows,
   type Asset,
@@ -83,136 +79,144 @@ export default async function IpTrackerPage({
     [...assets.values()].map((a) => a.assignedUserId)
   )
 
+  const all = counts.reduce((sum, c) => sum + c.total, 0)
+
   return (
     <>
-      <PageHeader title="IP Tracker" description="Static IP address register" />
-
-      <div className="grid grid-cols-3 gap-3">
-        {statuses.map((value, index) => (
-          <Link
-            key={value}
-            href={`/ip-tracker?status=${value}`}
-            aria-current={status === value ? "true" : undefined}
-            className="border p-3 hover:bg-muted aria-[current]:border-primary"
-          >
-            <p className="text-xs text-muted-foreground">
-              {IP_STATUSES[value]}
-            </p>
-            <p className="text-2xl font-semibold">{counts[index].total}</p>
-          </Link>
-        ))}
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>Add an address</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      <PageHeader
+        title="IP Management"
+        description="Static IP address register"
+      >
+        <FormDialog
+          key={String(search.add === "1")}
+          label="Add address"
+          icon={<PlusIcon aria-hidden />}
+          title="Add an IP address"
+          defaultOpen={search.add === "1"}
+        >
           <ActionForm action={addIp} submitLabel="Add address" resetOnSuccess>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <TextField
-                label="IP address"
-                name="ip"
-                placeholder="192.168.1.10"
-                required
-              />
+            <TextField
+              label="IP address"
+              name="ip"
+              placeholder="192.168.1.10"
+              inputMode="decimal"
+              required
+              autoFocus
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
               <TextField
                 label="Subnet mask"
                 name="subnet"
                 placeholder="255.255.255.0"
+                inputMode="decimal"
                 required
               />
               <TextField
                 label="Gateway"
                 name="gateway"
                 placeholder="192.168.1.1"
+                inputMode="decimal"
                 required
               />
-              <SelectField
-                label="Status"
-                name="status"
-                options={{ free: "Free", reserved: "Reserved" }}
-              />
             </div>
+            <SelectField
+              label="Status"
+              name="status"
+              options={{ free: "Free", reserved: "Reserved" }}
+            />
           </ActionForm>
-        </CardContent>
-      </Card>
+        </FormDialog>
+      </PageHeader>
 
-      {status && (
-        <Link
-          href="/ip-tracker"
-          className={buttonVariants({
-            variant: "link",
-            className: "w-fit px-0",
-          })}
-        >
-          Show all addresses
-        </Link>
-      )}
-      <div className="border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>IP address</TableHead>
-              <TableHead>Subnet mask</TableHead>
-              <TableHead>Gateway</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Device</TableHead>
-              <TableHead>User</TableHead>
-              <TableHead>
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => {
-              const asset = row.assetId ? assets.get(row.assetId) : undefined
-              const holder = asset?.assignedUserId
-                ? users.get(asset.assignedUserId)
-                : undefined
-              return (
-                <TableRow key={row.$id}>
-                  <TableCell className="font-mono">{row.ip}</TableCell>
-                  <TableCell className="font-mono">{row.subnet}</TableCell>
-                  <TableCell className="font-mono">{row.gateway}</TableCell>
-                  <TableCell>
-                    <IpStatusBadge status={row.status} />
-                  </TableCell>
-                  <TableCell>
-                    {asset
-                      ? `${asset.assetTag} (${asset.brand} ${asset.model})`
-                      : "—"}
-                  </TableCell>
-                  <TableCell>{holder?.name ?? "—"}</TableCell>
-                  <TableCell className="text-right">
-                    <Link
-                      href={`/ip-tracker/${row.$id}`}
-                      className={buttonVariants({
-                        variant: "outline",
-                        size: "sm",
-                      })}
-                    >
-                      Manage<span className="sr-only"> {row.ip}</span>
-                    </Link>
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-            {rows.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="py-8 text-center text-muted-foreground"
+      <LinkTabs
+        label="Address status"
+        active={status ?? "all"}
+        tabs={[
+          { key: "all", href: "/ip-tracker", label: "All", count: all },
+          ...statuses.map((value, index) => ({
+            key: value,
+            href: `/ip-tracker?status=${value}`,
+            label: IP_STATUSES[value],
+            count: counts[index].total,
+          })),
+        ]}
+      />
+
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={NetworkIcon}
+          title={
+            status
+              ? `No ${IP_STATUSES[status].toLowerCase()} addresses`
+              : "No addresses yet"
+          }
+          description={
+            status
+              ? "Try another status."
+              : "Add the static addresses you manage to track who uses them."
+          }
+        />
+      ) : (
+        <DataTable
+          columns={[
+            "IP address",
+            { label: "Subnet mask", className: "hidden md:table-cell" },
+            { label: "Gateway", className: "hidden md:table-cell" },
+            "Status",
+            { label: "Device", className: "hidden sm:table-cell" },
+            { label: "User", className: "hidden lg:table-cell" },
+            { label: "Actions", srOnly: true, className: "text-right" },
+          ]}
+          empty="No addresses found."
+          rows={rows.map((row) => {
+            const asset = row.assetId ? assets.get(row.assetId) : undefined
+            const holder = asset?.assignedUserId
+              ? users.get(asset.assignedUserId)
+              : undefined
+            return {
+              key: row.$id,
+              cells: [
+                <Link
+                  key="ip"
+                  href={`/ip-tracker/${row.$id}`}
+                  className="font-mono font-medium text-link hover:underline"
                 >
-                  No addresses found.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+                  {row.ip}
+                </Link>,
+                <span key="subnet" className="font-mono">
+                  {row.subnet}
+                </span>,
+                <span key="gateway" className="font-mono">
+                  {row.gateway}
+                </span>,
+                <IpStatusBadge key="status" status={row.status} />,
+                asset ? (
+                  <Link
+                    key="device"
+                    href={`/inventory/${asset.$id}`}
+                    className="hover:underline"
+                  >
+                    {asset.assetTag}{" "}
+                    <span className="text-muted-foreground">
+                      ({asset.brand} {asset.model})
+                    </span>
+                  </Link>
+                ) : (
+                  "—"
+                ),
+                holder?.name ?? "—",
+                <Link
+                  key="manage"
+                  href={`/ip-tracker/${row.$id}`}
+                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+                >
+                  Manage<span className="sr-only"> {row.ip}</span>
+                </Link>,
+              ],
+            }
+          })}
+        />
+      )}
       <Pagination
         path="/ip-tracker"
         params={status ? { status } : {}}

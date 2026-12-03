@@ -1,10 +1,10 @@
+import { LaptopIcon, PlusIcon, Undo2Icon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
 import { CardGrid, DeviceCard } from "@/components/device-card"
-import { PageHeader } from "@/components/page-parts"
-import { Badge } from "@/components/ui/badge"
+import { EmptyState, PageHeader, StatusBadge } from "@/components/page-parts"
 import { buttonVariants } from "@/components/ui/button"
 import { listAllRows, type Asset, type DeviceRequest } from "@/lib/appwrite/db"
 import { requireUser } from "@/lib/auth/user"
@@ -26,18 +26,30 @@ export default async function MyDevicesPage() {
     ]),
   ])
 
+  const requestLink = (
+    <Link href="/my-requests?new=1" className={buttonVariants()}>
+      <PlusIcon aria-hidden />
+      Request a device
+    </Link>
+  )
+
   return (
     <>
-      <PageHeader title="My Devices" description="Devices assigned to you">
-        <Link href="/my-requests#new" className={buttonVariants()}>
-          Request new device
-        </Link>
+      <PageHeader
+        title="My Devices"
+        description={`${assets.length} ${assets.length === 1 ? "device is" : "devices are"} assigned to you`}
+      >
+        {requestLink}
       </PageHeader>
 
       {assets.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No devices are assigned to you.
-        </p>
+        <EmptyState
+          icon={LaptopIcon}
+          title="No devices assigned to you"
+          description="Devices the store issues to you appear here."
+        >
+          {requestLink}
+        </EmptyState>
       )}
       <CardGrid>
         {assets.map((asset) => {
@@ -50,16 +62,17 @@ export default async function MyDevicesPage() {
               href={href}
               details={open.map((r) => [
                 REQUEST_KINDS[r.kind],
-                <Badge key={r.$id} variant="outline">
+                <StatusBadge key={r.$id} tone="warning">
                   Waiting
-                </Badge>,
+                </StatusBadge>,
               ])}
             >
               {!open.some((r) => r.kind === "return") && (
                 <Link
-                  href={`${href}#return`}
+                  href={`${href}?action=return`}
                   className={buttonVariants({ variant: "ghost", size: "sm" })}
                 >
+                  <Undo2Icon aria-hidden />
                   Request return
                 </Link>
               )}

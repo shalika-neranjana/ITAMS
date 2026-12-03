@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import { createAsset } from "@/app/(app)/inventory/actions"
 import { AssetFields } from "@/app/(app)/inventory/asset-fields"
 import { ActionForm } from "@/components/action-form"
+import { Section } from "@/components/data-display"
 import { PageHeader } from "@/components/page-parts"
 import { requirePermission } from "@/lib/auth/user"
 
@@ -15,15 +16,13 @@ export default async function NewAssetPage() {
     <>
       <PageHeader
         title="Add asset"
-        back={{ href: "/inventory", label: "inventory" }}
+        back={{ href: "/inventory", label: "Inventory" }}
       />
-      <ActionForm
-        action={createAsset}
-        submitLabel="Add asset"
-        className="max-w-2xl"
-      >
-        <AssetFields />
-      </ActionForm>
+      <Section title="Device details" className="max-w-3xl">
+        <ActionForm action={createAsset} submitLabel="Add asset">
+          <AssetFields />
+        </ActionForm>
+      </Section>
     </>
   )
 }

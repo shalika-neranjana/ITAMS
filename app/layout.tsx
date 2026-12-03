@@ -3,6 +3,8 @@ import { Geist_Mono, Inter } from "next/font/google"
 
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
+import { Toaster } from "@/components/ui/toaster"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
@@ -31,7 +33,11 @@ export default function RootLayout({
     >
       {/* Extensions such as Grammarly add attributes to body before React loads. */}
       <body suppressHydrationWarning>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <TooltipProvider delay={300}>
+            <Toaster>{children}</Toaster>
+          </TooltipProvider>
+        </ThemeProvider>
       </body>
     </html>
   )

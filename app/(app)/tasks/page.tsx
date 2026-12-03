@@ -1,12 +1,20 @@
+import {
+  ExternalLinkIcon,
+  ShieldAlertIcon,
+  SquareCheckIcon,
+  WrenchIcon,
+} from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
 import { completeSetup, handleFault } from "@/app/(app)/requests/actions"
 import { ActionForm } from "@/components/action-form"
+import { FormDialog } from "@/components/form-dialog"
 import { SelectField, TextAreaField } from "@/components/form-field"
-import { PageHeader } from "@/components/page-parts"
+import { EmptyState, PageHeader } from "@/components/page-parts"
 import { RequestCard } from "@/components/request-list"
+import { buttonVariants } from "@/components/ui/button"
 import { listAllRows, type DeviceRequest } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
 import { ASSET_CONDITIONS, TABLES } from "@/lib/itams"
@@ -14,11 +22,26 @@ import { assetsById, getPeople } from "@/lib/requests"
 
 export const metadata: Metadata = { title: "IT Tasks" }
 
-function DeviceLink({ id }: { id: string }) {
+function DeviceLink({ id, label }: { id: string; label: string }) {
   return (
-    <Link href={`/inventory/${id}`} className="w-fit text-link underline">
-      Open device to set its hostname and IP address
+    <Link
+      href={`/inventory/${id}`}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      <ExternalLinkIcon aria-hidden />
+      {label}
     </Link>
+  )
+}
+
+function Heading({ children, count }: { children: string; count: number }) {
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-semibold">
+      {children}
+      <span className="bg-muted px-1.5 text-xs font-medium tabular-nums">
+        {count}
+      </span>
+    </h2>
   )
 }
 
@@ -44,82 +67,117 @@ export default async function TasksPage() {
 
   return (
     <>
-      <PageHeader title="IT Tasks" description="Pending technical work" />
+      <PageHeader
+        title="IT Tasks"
+        description="Pending technical work, oldest first"
+      />
 
-      <h2 className="text-sm font-semibold">Devices to set up</h2>
-      {setups.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          Nothing is waiting for setup.
-        </p>
-      )}
-      <div className="flex max-w-2xl flex-col gap-3">
-        {setups.map((request) => (
-          <RequestCard
-            key={request.$id}
-            request={request}
-            assets={assets}
-            from={from(request)}
-          >
-            {request.issueAssetId && <DeviceLink id={request.issueAssetId} />}
-            <ActionForm
-              action={completeSetup.bind(null, request.$id)}
-              submitLabel="Setup complete"
+      <div className="grid items-start gap-6 xl:grid-cols-2">
+        <section className="flex flex-col gap-3">
+          <Heading count={setups.length}>Devices to set up</Heading>
+          {setups.length === 0 && (
+            <EmptyState
+              icon={WrenchIcon}
+              title="Nothing to set up"
+              description="Approved devices that need configuring appear here."
+            />
+          )}
+          {setups.map((request) => (
+            <RequestCard
+              key={request.$id}
+              request={request}
+              assets={assets}
+              from={from(request)}
             >
-              <TextAreaField
-                label="Note (optional)"
-                name="note"
-                id={`setup-${request.$id}`}
-                maxLength={1000}
-              />
-            </ActionForm>
-          </RequestCard>
-        ))}
-      </div>
+              <FormDialog
+                label="Setup complete"
+                icon={<SquareCheckIcon aria-hidden />}
+                size="sm"
+                title="Mark setup complete?"
+              >
+                <ActionForm
+                  action={completeSetup.bind(null, request.$id)}
+                  submitLabel="Setup complete"
+                  successMessage="Setup marked complete."
+                >
+                  <TextAreaField
+                    label="Note"
+                    hint="Optional."
+                    name="note"
+                    id={`setup-${request.$id}`}
+                    maxLength={1000}
+                  />
+                </ActionForm>
+              </FormDialog>
+              {request.issueAssetId && (
+                <DeviceLink
+                  id={request.issueAssetId}
+                  label="Set hostname and IP"
+                />
+              )}
+            </RequestCard>
+          ))}
+        </section>
 
-      <h2 className="text-sm font-semibold">Fault reports</h2>
-      {faults.length === 0 && (
-        <p className="text-sm text-muted-foreground">No open fault reports.</p>
-      )}
-      <div className="flex max-w-2xl flex-col gap-3">
-        {faults.map((request) => (
-          <RequestCard
-            key={request.$id}
-            request={request}
-            assets={assets}
-            from={from(request)}
-          >
-            {request.assetId && <DeviceLink id={request.assetId} />}
-            <ActionForm
-              action={handleFault.bind(null, request.$id)}
-              submitLabel="Save"
+        <section className="flex flex-col gap-3">
+          <Heading count={faults.length}>Fault reports</Heading>
+          {faults.length === 0 && (
+            <EmptyState
+              icon={ShieldAlertIcon}
+              title="No open fault reports"
+              description="Faults that users report appear here."
+            />
+          )}
+          {faults.map((request) => (
+            <RequestCard
+              key={request.$id}
+              request={request}
+              assets={assets}
+              from={from(request)}
             >
-              <SelectField
-                label="Outcome"
-                name="outcome"
-                id={`outcome-${request.$id}`}
-                options={{
-                  repairing: "Under repair (keep open)",
-                  resolved: "Resolved (close report)",
-                }}
-              />
-              <SelectField
-                label="Condition now"
-                name="condition"
-                id={`condition-${request.$id}`}
-                options={ASSET_CONDITIONS}
-                placeholder="Choose a condition"
-                required
-              />
-              <TextAreaField
-                label="What was done"
-                name="note"
-                id={`fault-${request.$id}`}
-                maxLength={1000}
-                required
-              />
-            </ActionForm>
-          </RequestCard>
-        ))}
+              <FormDialog
+                label="Record work"
+                icon={<WrenchIcon aria-hidden />}
+                size="sm"
+                title="Record the work done"
+              >
+                <ActionForm
+                  action={handleFault.bind(null, request.$id)}
+                  submitLabel="Save"
+                  successMessage="Fault report updated."
+                >
+                  <SelectField
+                    label="Outcome"
+                    name="outcome"
+                    id={`outcome-${request.$id}`}
+                    options={{
+                      repairing: "Under repair (keep open)",
+                      resolved: "Resolved (close report)",
+                    }}
+                  />
+                  <SelectField
+                    label="Condition now"
+                    name="condition"
+                    id={`condition-${request.$id}`}
+                    options={ASSET_CONDITIONS}
+                    placeholder="Choose a condition"
+                    required
+                  />
+                  <TextAreaField
+                    label="What was done"
+                    name="note"
+                    id={`fault-${request.$id}`}
+                    maxLength={1000}
+                    required
+                  />
+                </ActionForm>
+              </FormDialog>
+              {request.assetId && (
+                <DeviceLink id={request.assetId} label="Open device" />
+              )}
+            </RequestCard>
+          ))}
+        </section>
       </div>
     </>
   )

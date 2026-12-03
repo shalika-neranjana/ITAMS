@@ -23,7 +23,11 @@ export default async function MyReturnsPage({
         kinds={["return"]}
         path="/my-returns"
         page={page}
-        empty="You haven't returned anything. Start a return from My Devices."
+        empty={{
+          title: "No returns",
+          description:
+            "To give a device back, open it from My Devices and choose Request return.",
+        }}
       />
     </>
   )

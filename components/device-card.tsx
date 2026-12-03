@@ -14,8 +14,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 
-import { Badge } from "@/components/ui/badge"
-import { buttonVariants } from "@/components/ui/button"
+import { StatusBadge } from "@/components/page-parts"
 import { Card, CardContent } from "@/components/ui/card"
 import type { Asset } from "@/lib/appwrite/db"
 import { TYPES, type CategoryKey, type TypeKey } from "@/lib/catalog"
@@ -53,7 +52,22 @@ export function deviceHealth(asset: Asset) {
 
 export function HealthBadge({ asset }: { asset: Asset }) {
   const { label, bad } = deviceHealth(asset)
-  return <Badge variant={bad ? "destructive" : "secondary"}>{label}</Badge>
+  return (
+    <StatusBadge tone={bad ? "destructive" : "success"}>{label}</StatusBadge>
+  )
+}
+
+/** The picture of a kind of device. */
+export function DeviceIcon({
+  asset,
+  className,
+}: {
+  asset: Asset
+  className?: string
+}) {
+  const Icon =
+    TYPE_ICONS[asset.type] ?? CATEGORY_ICONS[TYPES[asset.type].category]
+  return <Icon aria-hidden className={className} />
 }
 
 /** One device. Every role sees the same card, with their own actions. */
@@ -71,18 +85,23 @@ export function DeviceCard({
   children?: React.ReactNode
 }) {
   const type = TYPES[asset.type]
-  const Icon = TYPE_ICONS[asset.type] ?? CATEGORY_ICONS[type.category]
 
   return (
-    <Card>
+    // The whole card opens the device; its own buttons sit above the link.
+    <Card className="relative transition-shadow hover:shadow-md hover:ring-foreground/20 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring">
       <CardContent className="flex h-full flex-col gap-3 text-sm">
         <div className="flex items-start justify-between gap-2">
-          <Icon aria-hidden className="size-8 text-muted-foreground" />
+          <span className="flex size-9 items-center justify-center bg-muted text-muted-foreground">
+            <DeviceIcon asset={asset} className="size-5" />
+          </span>
           {badge ?? <HealthBadge asset={asset} />}
         </div>
         <div className="min-w-0">
           <h2 className="font-semibold">
-            <Link href={href} className="hover:underline">
+            <Link
+              href={href}
+              className="outline-none after:absolute after:inset-0 hover:underline"
+            >
               {type.label}
             </Link>
           </h2>
@@ -103,15 +122,11 @@ export function DeviceCard({
             ))}
           </dl>
         )}
-        <div className="mt-auto flex flex-wrap gap-2">
-          <Link
-            href={href}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            View details
-          </Link>
-          {children}
-        </div>
+        {children && (
+          <div className="relative z-10 mt-auto flex flex-wrap gap-2 border-t pt-3">
+            {children}
+          </div>
+        )}
       </CardContent>
     </Card>
   )
