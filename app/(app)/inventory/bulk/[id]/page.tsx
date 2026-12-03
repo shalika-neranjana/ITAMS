@@ -4,7 +4,10 @@ import { Query } from "node-appwrite"
 
 import { moveStock, updateStockItem } from "@/app/(app)/inventory/bulk/actions"
 import { StockFields } from "@/app/(app)/inventory/bulk/stock-fields"
+import { PencilIcon } from "lucide-react"
+
 import { ActionForm } from "@/components/action-form"
+import { FormSheet } from "@/components/form-dialog"
 import { DataTable, DetailList, Section } from "@/components/data-display"
 import { SelectField, TextField } from "@/components/form-field"
 import { PageHeader } from "@/components/page-parts"
@@ -50,17 +53,34 @@ export default async function StockItemPage({
   return (
     <>
       <PageHeader
-        back={{ href: "/inventory/bulk", label: "bulk items" }}
+        back={{ href: "/inventory/bulk", label: "Bulk items" }}
         title={TYPES[item.type].label}
         description={[item.brand, item.model].filter(Boolean).join(" ")}
       >
-        <p className="text-sm">
-          <span className="text-2xl font-semibold">{item.quantity}</span> in
-          stock
+        <p className="mr-2 text-sm">
+          <span className="text-2xl font-semibold tabular-nums">
+            {item.quantity}
+          </span>{" "}
+          in stock
         </p>
+        {editable && (
+          <FormSheet
+            label="Edit"
+            icon={<PencilIcon aria-hidden />}
+            variant="outline"
+            title={`Edit ${TYPES[item.type].label}`}
+          >
+            <ActionForm
+              action={updateStockItem.bind(null, item.$id)}
+              submitLabel="Save changes"
+            >
+              <StockFields item={item} />
+            </ActionForm>
+          </FormSheet>
+        )}
       </PageHeader>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[2fr_1fr]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Section title="Details">
           <DetailList
             items={[
@@ -79,6 +99,7 @@ export default async function StockItemPage({
             <ActionForm
               action={moveStock.bind(null, item.$id)}
               submitLabel="Record"
+              successMessage="Movement recorded."
               resetOnSuccess
             >
               <SelectField
@@ -106,33 +127,33 @@ export default async function StockItemPage({
         )}
       </div>
 
-      {editable && (
-        <Section title="Edit item">
-          <ActionForm
-            action={updateStockItem.bind(null, item.$id)}
-            submitLabel="Save changes"
-            className="max-w-2xl"
-          >
-            <StockFields item={item} />
-          </ActionForm>
-        </Section>
-      )}
-
-      <h2 className="text-sm font-semibold">Quantity history</h2>
-      <DataTable
-        columns={["Date", "Change", "Balance", "Reason", "Recorded by"]}
-        empty="No movements yet."
-        rows={movements.rows.map((entry) => ({
-          key: entry.$id,
-          cells: [
-            formatDateTime(entry.$createdAt),
-            entry.change > 0 ? `+${entry.change}` : entry.change,
-            entry.balance,
-            entry.reason,
-            names.get(entry.actorId) ?? "Unknown",
-          ],
-        }))}
-      />
+      <Section title="Quantity history">
+        <DataTable
+          columns={["Date", "Change", "Balance", "Reason", "Recorded by"]}
+          empty="No movements yet."
+          rows={movements.rows.map((entry) => ({
+            key: entry.$id,
+            cells: [
+              formatDateTime(entry.$createdAt),
+              <span
+                key="change"
+                className={
+                  entry.change > 0
+                    ? "font-medium text-success tabular-nums"
+                    : "font-medium text-destructive tabular-nums"
+                }
+              >
+                {entry.change > 0 ? `+${entry.change}` : entry.change}
+              </span>,
+              <span key="balance" className="tabular-nums">
+                {entry.balance}
+              </span>,
+              entry.reason,
+              names.get(entry.actorId) ?? "Unknown",
+            ],
+          }))}
+        />
+      </Section>
     </>
   )
 }

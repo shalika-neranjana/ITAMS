@@ -1,12 +1,15 @@
+import { ListIcon, PencilIcon, PlusIcon } from "lucide-react"
 import { Query } from "node-appwrite"
 
 import { addEntry, deleteEntry, renameEntry } from "@/app/(app)/lookup-actions"
 import { ActionForm } from "@/components/action-form"
-import { Section } from "@/components/data-display"
+import { DataTable } from "@/components/data-display"
+import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/form-field"
-import { PageHeader } from "@/components/page-parts"
+import { EmptyState, PageHeader } from "@/components/page-parts"
 import { listAllRows, type Named } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
+import { formatDate } from "@/lib/format"
 import { LOOKUP_LISTS, type LookupList } from "@/lib/lookup-lists"
 
 /** Add, rename and delete for one of the administrator's lists. */
@@ -15,56 +18,103 @@ export async function LookupPage({ list }: { list: LookupList }) {
   const { title, noun, table, max } = LOOKUP_LISTS[list]
   const rows = await listAllRows<Named>(table, [Query.orderAsc("name")])
 
+  const add = (variant: "default" | "outline") => (
+    <FormDialog
+      label={`Add ${noun}`}
+      icon={<PlusIcon aria-hidden />}
+      variant={variant}
+      title={`Add a ${noun}`}
+    >
+      <ActionForm
+        action={addEntry.bind(null, list)}
+        submitLabel="Add"
+        resetOnSuccess
+      >
+        <TextField
+          label="Name"
+          name="name"
+          id={`add-${list}`}
+          maxLength={max}
+          required
+          autoFocus
+        />
+      </ActionForm>
+    </FormDialog>
+  )
+
   return (
     <>
       <PageHeader
         title={title}
         description={`${rows.length} listed. One that is in use can't be deleted.`}
-      />
-      <div className="max-w-lg">
-        <Section title={`Add a ${noun}`}>
-          <ActionForm
-            action={addEntry.bind(null, list)}
-            submitLabel="Add"
-            resetOnSuccess
-          >
-            <TextField label="Name" name="name" maxLength={max} required />
-          </ActionForm>
-        </Section>
-      </div>
-      <ul className="flex max-w-lg flex-col divide-y border-y empty:hidden">
-        {rows.map((row) => (
-          <li key={row.$id} className="flex flex-col gap-2 py-3 text-sm">
-            <details>
-              <summary className="cursor-pointer font-medium">
+      >
+        {add("default")}
+      </PageHeader>
+
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={ListIcon}
+          title={`No ${title.toLowerCase()} yet`}
+          description={`Add the first ${noun} to choose it on records.`}
+        >
+          {add("outline")}
+        </EmptyState>
+      ) : (
+        <DataTable
+          className="max-w-3xl"
+          columns={[
+            "Name",
+            { label: "Added", className: "hidden sm:table-cell" },
+            { label: "Actions", srOnly: true, className: "text-right" },
+          ]}
+          empty=""
+          rows={rows.map((row) => ({
+            key: row.$id,
+            cells: [
+              <span key="name" className="font-medium">
                 {row.name}
-              </summary>
-              <div className="flex flex-col gap-3 pt-3">
-                <ActionForm
-                  key={row.name}
-                  action={renameEntry.bind(null, list, row.$id)}
-                  submitLabel="Rename"
+              </span>,
+              formatDate(row.$createdAt),
+              <div key="actions" className="flex justify-end gap-1">
+                <FormDialog
+                  label="Rename"
+                  triggerAriaLabel={` ${row.name}`}
+                  icon={<PencilIcon aria-hidden />}
+                  variant="ghost"
+                  size="sm"
+                  title={`Rename ${row.name}`}
                 >
-                  <TextField
-                    label="Name"
-                    name="name"
-                    id={`name-${row.$id}`}
-                    maxLength={max}
-                    defaultValue={row.name}
-                    required
-                  />
-                </ActionForm>
+                  <ActionForm
+                    key={row.name}
+                    action={renameEntry.bind(null, list, row.$id)}
+                    submitLabel="Rename"
+                  >
+                    <TextField
+                      label="Name"
+                      name="name"
+                      id={`name-${row.$id}`}
+                      maxLength={max}
+                      defaultValue={row.name}
+                      required
+                    />
+                  </ActionForm>
+                </FormDialog>
                 <ActionForm
                   action={deleteEntry.bind(null, list, row.$id)}
-                  submitLabel={`Delete ${noun}`}
+                  submitLabel="Delete"
+                  successMessage={`${row.name} deleted.`}
                   variant="destructive"
-                  className="w-fit"
+                  size="sm"
+                  confirm={{
+                    title: `Delete ${row.name}?`,
+                    description: `The ${noun} is removed from the list. One that is in use can't be deleted.`,
+                  }}
                 />
-              </div>
-            </details>
-          </li>
-        ))}
-      </ul>
+              </div>,
+            ],
+          }))}
+        />
+      )}
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { PackageIcon, PlusIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
@@ -5,13 +6,15 @@ import { Query } from "node-appwrite"
 import { DataTable } from "@/components/data-display"
 import { SelectField } from "@/components/form-field"
 import { InventoryTabs } from "@/components/inventory-tabs"
+import { FilterBar } from "@/components/list-controls"
 import {
+  EmptyState,
   PAGE_SIZE,
   PageHeader,
   pageNumber,
   Pagination,
 } from "@/components/page-parts"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { listRows, type StockItem } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
 import { specEntries, typeGroups, TYPES, typeKeys } from "@/lib/catalog"
@@ -54,6 +57,7 @@ export default async function StockPage({
       >
         {can(user.roles, "stock:manage") && (
           <Link href="/inventory/bulk/new" className={buttonVariants()}>
+            <PlusIcon aria-hidden />
             Add bulk item
           </Link>
         )}
@@ -61,13 +65,11 @@ export default async function StockPage({
 
       <InventoryTabs active="bulk" />
 
-      <form
-        key={JSON.stringify(filters)}
-        className="grid items-end gap-3 sm:grid-cols-3"
-      >
+      <FilterBar key={JSON.stringify(filters)}>
         <SelectField
           label="Type"
           name="type"
+          className="w-full sm:w-48 [&_label]:sr-only"
           groups={typeGroups("quantity")}
           placeholder="All types"
           defaultValue={filters.type ?? ""}
@@ -75,51 +77,64 @@ export default async function StockPage({
         <SelectField
           label="Location"
           name="locationId"
+          className="w-full sm:w-48 [&_label]:sr-only"
           options={locations}
           placeholder="All locations"
           defaultValue={filters.locationId ?? ""}
         />
-        <div className="flex gap-2">
-          <Button type="submit" variant="secondary">
-            Filter
-          </Button>
-          <Link
-            href="/inventory/bulk"
-            className={buttonVariants({ variant: "ghost" })}
-          >
-            Clear
-          </Link>
-        </div>
-      </form>
+      </FilterBar>
 
-      <DataTable
-        columns={[
-          "Item",
-          "Brand and description",
-          "Details",
-          "Location",
-          "Quantity",
-        ]}
-        empty="No bulk items found."
-        rows={rows.map((item) => ({
-          key: item.$id,
-          cells: [
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={PackageIcon}
+          title={
+            Object.keys(filters).length
+              ? "No bulk items match"
+              : "No bulk items yet"
+          }
+          description="Cables, consumables and accessories counted by quantity appear here."
+        >
+          {Object.keys(filters).length > 0 && (
             <Link
-              key="item"
-              href={`/inventory/bulk/${item.$id}`}
-              className="font-medium text-link underline"
+              href="/inventory/bulk"
+              className={buttonVariants({ variant: "outline" })}
             >
-              {TYPES[item.type].label}
-            </Link>,
-            [item.brand, item.model].filter(Boolean).join(" ") || "—",
-            specEntries(item.type, item.specs)
-              .map(([label, value]) => `${label}: ${value}`)
-              .join(", ") || "—",
-            locations[item.locationId] ?? "—",
-            item.quantity,
-          ],
-        }))}
-      />
+              Clear filters
+            </Link>
+          )}
+        </EmptyState>
+      ) : (
+        <DataTable
+          columns={[
+            "Item",
+            "Brand and description",
+            "Details",
+            "Location",
+            "Quantity",
+          ]}
+          empty="No bulk items found."
+          rows={rows.map((item) => ({
+            key: item.$id,
+            cells: [
+              <Link
+                key="item"
+                href={`/inventory/bulk/${item.$id}`}
+                className="font-medium text-link hover:underline"
+              >
+                {TYPES[item.type].label}
+              </Link>,
+              [item.brand, item.model].filter(Boolean).join(" ") || "—",
+              specEntries(item.type, item.specs)
+                .map(([label, value]) => `${label}: ${value}`)
+                .join(", ") || "—",
+              locations[item.locationId] ?? "—",
+              <span key="quantity" className="font-semibold tabular-nums">
+                {item.quantity}
+              </span>,
+            ],
+          }))}
+        />
+      )}
       <Pagination
         path="/inventory/bulk"
         params={filters}

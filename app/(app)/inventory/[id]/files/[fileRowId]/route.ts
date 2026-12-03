@@ -2,11 +2,14 @@ import { getRow, type AssetFile } from "@/lib/appwrite/db"
 import { createAdminClient } from "@/lib/appwrite/server"
 import { requirePermission } from "@/lib/auth/user"
 import { isRowId } from "@/lib/forms"
-import { FILE_BUCKET_ID, TABLES } from "@/lib/itams"
+import { FILE_BUCKET_ID, previewType, TABLES } from "@/lib/itams"
 
-/** Downloads an attachment after checking the user's role. */
+/**
+ * Downloads an attachment after checking the user's role. With ?preview, a
+ * photo is sent as an image to show in the page.
+ */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: RouteContext<"/inventory/[id]/files/[fileRowId]">
 ) {
   await requirePermission("assets:view")
@@ -23,7 +26,22 @@ export async function GET(
     fileId: row.fileId,
   })
 
-  // Always a download, so an uploaded file never renders on this site.
+  const preview =
+    new URL(request.url).searchParams.has("preview") && previewType(row.name)
+  if (preview) {
+    // Only raster images, never sniffed, and with no rights if opened alone.
+    return new Response(body, {
+      headers: {
+        "Content-Type": preview,
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, max-age=300",
+      },
+    })
+  }
+
+  // Otherwise a download, so an uploaded file never renders on this site.
   return new Response(body, {
     headers: {
       "Content-Type": "application/octet-stream",

@@ -1,8 +1,14 @@
+import { ClipboardListIcon } from "lucide-react"
 import { Query } from "node-appwrite"
 
 import { cancelRequest } from "@/app/(app)/my-requests/actions"
 import { ActionForm } from "@/components/action-form"
-import { PAGE_SIZE, pageNumber, Pagination } from "@/components/page-parts"
+import {
+  EmptyState,
+  PAGE_SIZE,
+  pageNumber,
+  Pagination,
+} from "@/components/page-parts"
 import { RequestCard } from "@/components/request-list"
 import { listRows, type DeviceRequest } from "@/lib/appwrite/db"
 import { TABLES, type RequestKind } from "@/lib/itams"
@@ -15,12 +21,14 @@ export async function MyRequestList({
   path,
   page: rawPage,
   empty,
+  emptyAction,
 }: {
   userId: string
   kinds: RequestKind[]
   path: string
   page: string | string[] | undefined
-  empty: string
+  empty: { title: string; description: string }
+  emptyAction?: React.ReactNode
 }) {
   const page = pageNumber(rawPage)
   const { rows, total } = await listRows<DeviceRequest>(TABLES.requests, [
@@ -37,17 +45,26 @@ export async function MyRequestList({
   return (
     <>
       {rows.length === 0 && (
-        <p className="text-sm text-muted-foreground">{empty}</p>
+        <EmptyState icon={ClipboardListIcon} {...empty}>
+          {emptyAction}
+        </EmptyState>
       )}
-      <div className="flex max-w-2xl flex-col gap-3">
+      <div className="flex max-w-3xl flex-col gap-3">
         {rows.map((request) => (
           <RequestCard key={request.$id} request={request} assets={assets}>
             {request.status === "pending" && (
               <ActionForm
                 action={cancelRequest.bind(null, request.$id)}
                 submitLabel="Cancel request"
+                successMessage="Request cancelled."
                 variant="outline"
-                className="w-fit"
+                size="sm"
+                confirm={{
+                  title: "Cancel this request?",
+                  description: "You can make a new request later.",
+                  confirmLabel: "Cancel request",
+                  cancelLabel: "Keep request",
+                }}
               />
             )}
           </RequestCard>

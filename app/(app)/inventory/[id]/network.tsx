@@ -27,8 +27,7 @@ export async function Network({
   const hostname = readSpecs(asset.specs).hostname
 
   return (
-    <Section title="Network">
-      {hostname && <p>Hostname: {hostname}</p>}
+    <Section title="Network" description={hostname && `Hostname: ${hostname}`}>
       {addresses.length === 0 && (
         <p className="text-muted-foreground">No IP address assigned.</p>
       )}
@@ -47,7 +46,13 @@ export async function Network({
             <ActionForm
               action={releaseIp.bind(null, ip.$id)}
               submitLabel="Release"
+              successMessage={`${ip.ip} released.`}
               variant="outline"
+              size="sm"
+              confirm={{
+                title: `Release ${ip.ip}?`,
+                description: "The address becomes free for other devices.",
+              }}
             />
           </li>
         ))}
@@ -56,6 +61,7 @@ export async function Network({
         <ActionForm
           action={assignAddress.bind(null, asset.$id)}
           submitLabel="Assign address"
+          successMessage="Address assigned."
           resetOnSuccess
           className="max-w-sm"
         >

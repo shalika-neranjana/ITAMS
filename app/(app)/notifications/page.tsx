@@ -1,3 +1,4 @@
+import { BellIcon, ChevronRightIcon } from "lucide-react"
 import type { Metadata } from "next"
 import { Query } from "node-appwrite"
 
@@ -7,13 +8,13 @@ import {
 } from "@/app/(app)/notifications/actions"
 import { ActionForm } from "@/components/action-form"
 import {
+  EmptyState,
   PAGE_SIZE,
   PageHeader,
   pageNumber,
   Pagination,
 } from "@/components/page-parts"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+
 import { listRows, type Notification } from "@/lib/appwrite/db"
 import { requireUser } from "@/lib/auth/user"
 import { formatDateTime } from "@/lib/format"
@@ -44,36 +45,59 @@ export default async function NotificationsPage({
           <ActionForm
             action={markAllRead}
             submitLabel="Mark all as read"
+            successMessage="All notifications marked as read."
             variant="outline"
           />
         )}
       </PageHeader>
 
       {rows.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          You have no notifications.
-        </p>
+        <EmptyState
+          icon={BellIcon}
+          title="You're all caught up"
+          description="Updates about your devices and requests appear here."
+        />
       )}
-      <ul className="flex max-w-2xl flex-col divide-y border-y empty:hidden">
+      <ul className="flex max-w-3xl flex-col divide-y border bg-card empty:hidden">
         {rows.map((item) => (
-          <li
-            key={item.$id}
-            className="flex flex-wrap items-center justify-between gap-3 py-3"
-          >
-            <div className="min-w-0 text-sm">
-              <p className="flex items-center gap-2 font-medium">
-                {item.title}
-                {!item.readAt && <Badge>New</Badge>}
-              </p>
-              <p>{item.body}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatDateTime(item.$createdAt)}
-              </p>
-            </div>
+          <li key={item.$id}>
             <form action={openNotification.bind(null, item.$id)}>
-              <Button type="submit" variant="outline" size="sm">
-                Open
-              </Button>
+              <button
+                type="submit"
+                className="group flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none"
+              >
+                <span
+                  aria-hidden
+                  className={
+                    item.readAt
+                      ? "mt-1.5 size-2 shrink-0"
+                      : "mt-1.5 size-2 shrink-0 bg-primary"
+                  }
+                />
+                <span className="min-w-0 flex-1 text-sm">
+                  <span
+                    className={
+                      item.readAt
+                        ? "block text-muted-foreground"
+                        : "block font-semibold"
+                    }
+                  >
+                    {item.title}
+                    {!item.readAt && <span className="sr-only"> (new)</span>}
+                  </span>
+                  <span className="block text-xs">{item.body}</span>
+                  <time
+                    dateTime={item.$createdAt}
+                    className="mt-1 block text-xs text-muted-foreground"
+                  >
+                    {formatDateTime(item.$createdAt)}
+                  </time>
+                </span>
+                <ChevronRightIcon
+                  aria-hidden
+                  className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                />
+              </button>
             </form>
           </li>
         ))}

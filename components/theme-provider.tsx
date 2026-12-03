@@ -13,6 +13,13 @@ function ThemeProvider({
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange
+      // The theme script runs from the server's HTML, before the page shows.
+      // On the client React only warns about it, so it is marked as data there.
+      scriptProps={
+        typeof window === "undefined"
+          ? undefined
+          : { type: "application/json" }
+      }
       {...props}
     >
       <ThemeHotkey />

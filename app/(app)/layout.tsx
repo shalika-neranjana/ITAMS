@@ -1,18 +1,16 @@
-import Link from "next/link"
+import { cookies } from "next/headers"
 
-import { logout } from "@/app/(auth)/actions"
-import { Nav, type NavGroup } from "@/app/(app)/nav"
-import { Brand } from "@/components/brand"
-import { Button } from "@/components/ui/button"
+import { AppShell, type NavGroup, type QuickAction } from "@/app/(app)/nav"
 import { requireUser } from "@/lib/auth/user"
 import { can, roleNames } from "@/lib/itams"
 import { unreadCount } from "@/lib/notifications"
+import { SIDEBAR_COOKIE } from "@/lib/preferences"
 
 export default async function AppLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const user = await requireUser()
-  const unread = await unreadCount(user.id)
+  const [unread, jar] = await Promise.all([unreadCount(user.id), cookies()])
 
   // The menu only hides links. Each page and action checks the roles itself.
   const manages = can(user.roles, "system:manage")
@@ -74,45 +72,29 @@ export default async function AppLayout({
     },
   ]
 
+  // The tasks people start most often, from anywhere.
+  const quickActions: QuickAction[] = [
+    { href: "/my-requests?new=1", label: "Request a device" },
+    ...(can(user.roles, "assets:edit")
+      ? [{ href: "/inventory/new", label: "Add a device" }]
+      : []),
+    ...(can(user.roles, "stock:manage")
+      ? [{ href: "/inventory/bulk/new", label: "Add a bulk item" }]
+      : []),
+    ...(can(user.roles, "ip:manage")
+      ? [{ href: "/ip-tracker?add=1", label: "Add an IP address" }]
+      : []),
+  ]
+
   return (
-    <div className="flex min-h-svh flex-col">
-      <a
-        href="#content"
-        className="sr-only bg-background text-xs font-medium focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:border focus:px-3 focus:py-2"
-      >
-        Skip to content
-      </a>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-        <Link href="/dashboard" className="min-w-0">
-          <Brand />
-        </Link>
-        <div className="flex items-center gap-3">
-          <div className="text-right leading-tight">
-            <p className="text-xs font-medium">{user.name}</p>
-            <p className="text-xs text-muted-foreground">
-              {roleNames(user.roles)}
-            </p>
-          </div>
-          <form action={logout}>
-            <Button type="submit" variant="outline" size="sm">
-              Log out
-            </Button>
-          </form>
-        </div>
-      </header>
-      <div className="flex flex-1 flex-col md:flex-row">
-        <Nav
-          groups={groups.filter((group) => group.items.length > 0)}
-          unread={unread}
-        />
-        <main
-          id="content"
-          tabIndex={-1}
-          className="flex min-w-0 flex-1 flex-col gap-4 p-4 outline-none md:p-6"
-        >
-          {children}
-        </main>
-      </div>
-    </div>
+    <AppShell
+      groups={groups.filter((group) => group.items.length > 0)}
+      unread={unread}
+      user={{ name: user.name, email: user.email, role: roleNames(user.roles) }}
+      quickActions={quickActions}
+      defaultCollapsed={jar.get(SIDEBAR_COOKIE)?.value === "collapsed"}
+    >
+      {children}
+    </AppShell>
   )
 }
