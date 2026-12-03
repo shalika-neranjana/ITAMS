@@ -37,3 +37,7 @@ pnpm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# PC inventory exe has the ingest token baked in
+/scripts/pc-inventory/*.exe
+/scripts/pc-inventory/build/
