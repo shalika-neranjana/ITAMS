@@ -1,6 +1,6 @@
 // Appwrite Function: receives the JSON from Send-PcInventory.ps1 and arranges it
 // into the ITAMS `assets` table (create, or update the hardware fields).
-// Env: INGEST_TOKEN (required), DEFAULT_LOCATION_ID (default "it"),
+// Env: INGEST_TOKEN (required);
 //      APPWRITE_FUNCTION_API_ENDPOINT / APPWRITE_FUNCTION_PROJECT_ID are provided.
 import { createHash, timingSafeEqual } from "node:crypto"
 import { Client, Query, TablesDB } from "node-appwrite"
@@ -174,11 +174,21 @@ export default async ({ req, res, log, error }) => {
       .catch(() => {}) // already added by a parallel scan
   }
 
-  let locationId = clip(p.locationId || process.env.DEFAULT_LOCATION_ID || "it", 36)
-  try {
-    await db.getRow({ databaseId: DATABASE_ID, tableId: "locations", rowId: locationId })
-  } catch {
-    locationId = process.env.DEFAULT_LOCATION_ID || "it"
+  // The location is never guessed. It is only set when the script was told one
+  // explicitly (-LocationId); otherwise the asset goes to "Unassigned" until
+  // someone sets the real location in the app. (assets.locationId is required.)
+  let locationId = ""
+  if (p.locationId) {
+    try {
+      await db.getRow({ databaseId: DATABASE_ID, tableId: "locations", rowId: clip(p.locationId, 36) })
+      locationId = clip(p.locationId, 36)
+    } catch {}
+  }
+  if (!locationId) {
+    locationId = "unassigned"
+    await db
+      .createRow({ databaseId: DATABASE_ID, tableId: "locations", rowId: locationId, data: { name: "Unassigned" } })
+      .catch(() => {}) // already exists
   }
 
   await db.createRow({
@@ -191,7 +201,7 @@ export default async ({ req, res, log, error }) => {
       status: "available",
       condition: "good",
       locationId,
-      remarks: "Auto-registered by PC inventory script. Review tag, location and condition.",
+      remarks: "Auto-registered by PC inventory script. Set the location and review the tag and condition.",
     },
   })
   await audit(assetId, "asset.scan.create", details)

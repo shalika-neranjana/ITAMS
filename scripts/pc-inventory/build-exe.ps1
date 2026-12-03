@@ -5,6 +5,7 @@
 .EXAMPLE
   .\build-exe.ps1
 #>
+param([string]$Output = "PcInventory.exe")
 $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot
 $envFile = Join-Path $dir '.env.local'
@@ -20,11 +21,11 @@ if (-not (Test-Path $csc)) { throw 'csc.exe not found (.NET Framework 4 is requi
 $build = Join-Path $dir 'build'
 New-Item -ItemType Directory -Force $build | Out-Null
 $src = Join-Path $build 'PcInventory.generated.cs'
-(Get-Content (Join-Path $dir 'PcInventory.cs') -Raw).Replace('__ENDPOINT__', $cfg.ITAMS_ENDPOINT).Replace('__TOKEN__', $cfg.ITAMS_TOKEN) |
+(Get-Content (Join-Path $dir 'PcInventory.cs') -Raw -Encoding UTF8).Replace('__ENDPOINT__', $cfg.ITAMS_ENDPOINT).Replace('__TOKEN__', $cfg.ITAMS_TOKEN) |
   Set-Content $src -Encoding UTF8
 
-$out = Join-Path $dir 'PcInventory.exe'
-& $csc /nologo /target:exe /optimize+ /out:$out "/resource:$(Join-Path $dir 'Send-PcInventory.ps1'),Send-PcInventory.ps1" $src
+$out = Join-Path $dir $Output
+& $csc /nologo /target:exe /optimize+ /r:System.Web.Extensions.dll /out:$out "/resource:$(Join-Path $dir 'Send-PcInventory.ps1'),Send-PcInventory.ps1" $src
 if ($LASTEXITCODE -ne 0) { throw 'Compile failed.' }
 Remove-Item $build -Recurse -Force
 Write-Host "Built $out"

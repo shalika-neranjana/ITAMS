@@ -26,6 +26,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# PcInventory.exe sets ITAMS_EXE and draws the screen itself from these status lines.
+$ui = [bool]$env:ITAMS_EXE
+if ($ui) {
+  [Console]::OutputEncoding = [Text.Encoding]::UTF8
+  Write-Output 'STEP:collect'
+}
+
 function Get-First($value) { @($value)[0] }
 
 $cs   = Get-CimInstance Win32_ComputerSystem
@@ -100,10 +107,30 @@ if (-not $Endpoint -or -not $Token) {
   throw 'Set -Endpoint and -Token (or env ITAMS_ENDPOINT / ITAMS_TOKEN).'
 }
 
+if ($ui) {
+  $summary = [ordered]@{
+    hostname  = $env:COMPUTERNAME
+    device    = "$($cs.Manufacturer) $($cs.Model)".Trim()
+    serial    = ($bios.SerialNumber -as [string]).Trim()
+    processor = ($cpu.Name -as [string]).Trim()
+    ramGb     = $ramGb
+    storage   = (@($disks | ForEach-Object { "$($_.sizeGb) GB" }) -join ' + ')
+    os        = ($os.Caption -as [string]).Trim()
+    ips       = @($nics | ForEach-Object { $_.addresses } | ForEach-Object { $_.ip })
+    mac       = ($nics | Select-Object -First 1).mac
+  }
+  Write-Output ('SUMMARY:' + ($summary | ConvertTo-Json -Compress))
+  Write-Output 'STEP:send'
+}
+
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $body = [Text.Encoding]::UTF8.GetBytes($json)
 $result = Invoke-RestMethod -Method Post -Uri $Endpoint -Body $body `
   -ContentType 'application/json; charset=utf-8' `
   -Headers @{ 'x-ingest-token' = $Token } -TimeoutSec 60
 
-Write-Host "ITAMS: $($result.action) asset $($result.assetTag) ($($result.assetId)); IP: $(@($result.ipAddresses) -join ', ')"
+if ($ui) {
+  Write-Output ('RESULT:' + ($result | ConvertTo-Json -Compress))
+} else {
+  Write-Host "ITAMS: $($result.action) asset $($result.assetTag) ($($result.assetId)); IP: $(@($result.ipAddresses) -join ', ')"
+}
