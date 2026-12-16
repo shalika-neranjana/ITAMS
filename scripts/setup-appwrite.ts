@@ -389,7 +389,8 @@ for (const table of schema) {
       tableId: table.id,
       name: table.id,
       permissions: [],
-      columns: table.columns,
+      // Self-hosted Appwrite rejects inline float columns; upgradeTable adds them.
+      columns: table.columns.filter((c) => c.type !== "float"),
     })
   )
   await upgradeTable(table.id, table.columns)
