@@ -9,7 +9,7 @@ import {
   type Named,
   type Setting,
 } from "@/lib/appwrite/db"
-import { TABLES } from "@/lib/itams"
+import { DEFAULT_LOCATIONS, TABLES } from "@/lib/itams"
 
 type ListTable =
   typeof TABLES.locations | typeof TABLES.brands | typeof TABLES.suppliers
@@ -22,6 +22,17 @@ export const getLocations = cache(async (): Promise<Record<string, string>> =>
   Object.fromEntries(
     (await named(TABLES.locations)).map((row) => [row.$id, row.name])
   )
+)
+
+/**
+ * Location names, including branches in the address plan that the register
+ * doesn't have yet, so an address always shows its branch.
+ */
+export const getBranchNames = cache(
+  async (): Promise<Record<string, string>> => ({
+    ...DEFAULT_LOCATIONS,
+    ...(await getLocations()),
+  })
 )
 
 export const getBrands = cache(async () =>

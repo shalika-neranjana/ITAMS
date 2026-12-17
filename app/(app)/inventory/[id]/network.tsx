@@ -7,7 +7,8 @@ import { Section } from "@/components/data-display"
 import { TextField } from "@/components/form-field"
 import { listAllRows, type Asset, type IpAddress } from "@/lib/appwrite/db"
 import { readSpecs } from "@/lib/catalog"
-import { isOutOfService, TABLES } from "@/lib/itams"
+import { branchOf, compareIp, isOutOfService, TABLES } from "@/lib/itams"
+import { getBranchNames } from "@/lib/lookups"
 
 /** A device's IP addresses, with a searchable list of the free ones. */
 export async function Network({
@@ -18,12 +19,21 @@ export async function Network({
   addresses: IpAddress[]
 }) {
   const usable = !asset.archivedAt && !isOutOfService(asset.status)
-  const free = usable
-    ? await listAllRows<IpAddress>(TABLES.ipAddresses, [
-        Query.equal("status", "free"),
-        Query.orderAsc("ip"),
-      ])
-    : []
+  const [listed, branches] = await Promise.all([
+    usable
+      ? listAllRows<IpAddress>(TABLES.ipAddresses, [
+          Query.equal("status", "free"),
+        ])
+      : [],
+    getBranchNames(),
+  ])
+  // The device's own branch first, then the rest, each in number order.
+  const own = (ip: IpAddress) => (branchOf(ip.ip) === asset.locationId ? 0 : 1)
+  const free = listed.sort((a, b) => own(a) - own(b) || compareIp(a.ip, b.ip))
+  const branchName = (ip: string) => {
+    const id = branchOf(ip)
+    return id ? (branches[id] ?? id) : undefined
+  }
   const hostname = readSpecs(asset.specs).hostname
 
   return (
@@ -43,6 +53,11 @@ export async function Network({
             >
               {ip.ip}
             </Link>
+            {branchName(ip.ip) && (
+              <span className="mr-auto text-muted-foreground">
+                {branchName(ip.ip)}
+              </span>
+            )}
             <ActionForm
               action={releaseIp.bind(null, ip.$id)}
               submitLabel="Release"
@@ -61,7 +76,6 @@ export async function Network({
         <ActionForm
           action={assignAddress.bind(null, asset.$id)}
           submitLabel="Assign address"
-          successMessage="Address assigned."
           resetOnSuccess
           className="max-w-sm"
         >
@@ -76,7 +90,9 @@ export async function Network({
           <datalist id="free-addresses">
             {free.map((ip) => (
               <option key={ip.$id} value={ip.ip}>
-                Gateway {ip.gateway}
+                {[branchName(ip.ip), `Gateway ${ip.gateway}`]
+                  .filter(Boolean)
+                  .join(" · ")}
               </option>
             ))}
           </datalist>
