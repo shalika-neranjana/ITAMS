@@ -18,7 +18,8 @@ import {
 import { isAppwriteError } from "@/lib/appwrite/server"
 import { requirePermission } from "@/lib/auth/user"
 import { parseForm, rowId, type ActionState } from "@/lib/forms"
-import { isOutOfService, TABLES, type IpStatus } from "@/lib/itams"
+import { branchOf, isOutOfService, TABLES, type IpStatus } from "@/lib/itams"
+import { getBranchNames } from "@/lib/lookups"
 
 const CHANGED =
   "This address was changed by someone else. Reload and try again."
@@ -82,6 +83,101 @@ export async function addIp(
   return { message: `Added ${data.ip}.` }
 }
 
+const toNumber = (ip: string) =>
+  ip.split(".").reduce((sum, part) => sum * 256 + Number(part), 0)
+const toAddress = (n: number) =>
+  [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join(".")
+
+/** Adds every address from the first to the last that isn't listed yet. */
+export async function addIpRange(
+  _state: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const user = await requirePermission("ip:manage")
+  const { data, error } = parseForm(
+    z.object({
+      first: address,
+      last: address,
+      subnet: subnetMask,
+      gateway: address,
+      status: z.enum(["free", "reserved"]),
+    }),
+    formData
+  )
+  if (error !== undefined) return { error }
+
+  const start = toNumber(data.first)
+  const end = toNumber(data.last)
+  if (end < start)
+    return { error: "The last address must come after the first." }
+  if (end - start >= 256) {
+    return { error: "Add at most 256 addresses at a time." }
+  }
+  // Skip the network's own address and its broadcast address.
+  const mask = toNumber(data.subnet)
+  const network = (start & mask) >>> 0
+  const broadcast = (network | (~mask >>> 0)) >>> 0
+  if ((end & mask) >>> 0 !== network) {
+    return { error: "Both addresses must be on the same network." }
+  }
+  const gateway = toNumber(data.gateway)
+  if ((gateway & mask) >>> 0 !== network) {
+    return { error: "The gateway must be on the same network." }
+  }
+
+  const wanted: string[] = []
+  for (let n = start; n <= end; n++) {
+    if (n !== network && n !== broadcast) wanted.push(toAddress(n))
+  }
+  const listed = new Set<string>()
+  for (let i = 0; i < wanted.length; i += 100) {
+    const batch = wanted.slice(i, i + 100)
+    const { rows } = await listRows<IpAddress>(TABLES.ipAddresses, [
+      Query.equal("ip", batch),
+      Query.limit(batch.length),
+    ])
+    for (const row of rows) listed.add(row.ip)
+  }
+  const missing = wanted.filter((ip) => !listed.has(ip))
+  if (missing.length === 0) {
+    return { error: "All of these addresses are already in the register." }
+  }
+
+  let added = 0
+  for (let i = 0; i < missing.length; i += 10) {
+    const results = await Promise.allSettled(
+      missing.slice(i, i + 10).map((ip) =>
+        createRow(TABLES.ipAddresses, {
+          ip,
+          subnet: data.subnet,
+          gateway: data.gateway,
+          status: ip === data.gateway ? "reserved" : data.status,
+        })
+      )
+    )
+    for (const result of results) {
+      if (result.status === "fulfilled") added++
+      // Someone else added it meanwhile.
+      else if (!isAppwriteError(result.reason, 409)) throw result.reason
+    }
+  }
+  await audit({
+    actorId: user.id,
+    action: "ip.create.range",
+    entityType: "ip",
+    entityId: "range",
+    details: `${data.first} to ${data.last}: ${added} added`,
+  })
+
+  revalidatePath("/ip-tracker")
+  const skipped = wanted.length - added
+  return {
+    message: `Added ${added} address${added === 1 ? "" : "es"}${
+      skipped ? `; ${skipped} already listed` : ""
+    }.`,
+  }
+}
+
 /** Moves an address from one of the expected statuses to a new state. */
 async function changeIp(
   ipId: string,
@@ -92,6 +188,7 @@ async function changeIp(
   const user = await requirePermission("ip:manage")
   if (!rowId.safeParse(ipId).success) return { error: "Unknown address." }
 
+  let note = ""
   try {
     await transaction(async (tx) => {
       const ip = await getRow<IpAddress>(TABLES.ipAddresses, ipId, tx)
@@ -102,6 +199,12 @@ async function changeIp(
         const asset = await getRow<Asset>(TABLES.assets, to.assetId, tx)
         if (!asset || asset.archivedAt || isOutOfService(asset.status)) {
           throw new Rejected("Choose a device that is still in service.")
+        }
+        note = `${ip.ip} assigned.`
+        const branch = branchOf(ip.ip)
+        if (branch && asset.locationId && branch !== asset.locationId) {
+          const names = await getBranchNames()
+          note += ` Note: this address is for ${names[branch] ?? branch}, but the device is in ${names[asset.locationId] ?? "another location"}.`
         }
       }
       await updateRow(TABLES.ipAddresses, ipId, to, tx)
@@ -124,7 +227,7 @@ async function changeIp(
 
   revalidatePath("/ip-tracker")
   revalidatePath("/inventory", "layout")
-  return {}
+  return note ? { message: note } : {}
 }
 
 export async function assignIp(

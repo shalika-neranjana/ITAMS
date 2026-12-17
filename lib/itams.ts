@@ -21,7 +21,11 @@ export const TABLES = {
   settings: "settings",
 } as const
 
-/** The eight divisions from the SRS, added when the register is first set up. */
+/**
+ * The divisions from the SRS and the branches in the address plan. They are
+ * added when the register is first set up; the branches are also added to an
+ * existing register.
+ */
 export const DEFAULT_LOCATIONS = {
   "dg-office": "DG Office",
   it: "IT",
@@ -31,7 +35,51 @@ export const DEFAULT_LOCATIONS = {
   patent: "Patent",
   accounting: "Accounting",
   hr: "HR",
+  "server-room": "Server Room",
+  admin: "Admin",
 } as const
+
+/** The office networks. Each one uses the same branch ranges below. */
+export const BRANCH_NETWORKS = ["192.168.1", "192.168.128"] as const
+
+/**
+ * The static address plan: the last part of an address on either office
+ * network says which branch it belongs to. Each range names a location.
+ */
+export const BRANCH_RANGES = [
+  { first: 1, last: 20, locationId: "server-room" },
+  { first: 21, last: 30, locationId: "dg-office" },
+  { first: 31, last: 50, locationId: "admin" },
+  { first: 51, last: 80, locationId: "accounting" },
+  { first: 81, last: 160, locationId: "trademark" },
+  { first: 161, last: 200, locationId: "it" },
+  { first: 201, last: 255, locationId: "patent" },
+] as const satisfies readonly {
+  first: number
+  last: number
+  locationId: keyof typeof DEFAULT_LOCATIONS
+}[]
+
+/** The location an office address is planned for, if it is in the plan. */
+export function branchOf(ip: string): string | undefined {
+  const dot = ip.lastIndexOf(".")
+  if (!(BRANCH_NETWORKS as readonly string[]).includes(ip.slice(0, dot))) {
+    return undefined
+  }
+  const host = Number(ip.slice(dot + 1))
+  return BRANCH_RANGES.find((r) => host >= r.first && host <= r.last)
+    ?.locationId
+}
+
+/** Sorts IPv4 addresses by number, so .2 comes before .10. */
+export function compareIp(a: string, b: string) {
+  const pa = a.split(".").map(Number)
+  const pb = b.split(".").map(Number)
+  for (let i = 0; i < 4; i++) {
+    if (pa[i] !== pb[i]) return (pa[i] ?? 0) - (pb[i] ?? 0)
+  }
+  return 0
+}
 
 /**
  * Roles granted on top of USER, which every registered person has. Each one is

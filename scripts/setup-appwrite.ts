@@ -16,6 +16,7 @@ import { TYPES } from "../lib/catalog.ts"
 import {
   ASSET_CONDITIONS,
   ASSET_STATUSES,
+  BRANCH_RANGES,
   DATABASE_ID,
   DEFAULT_LOCATIONS,
   FILE_BUCKET_ID,
@@ -446,6 +447,18 @@ if (locationCount === 0) {
       })
     )
   }
+}
+
+// The branches in the address plan, also in an existing register.
+for (const { locationId } of BRANCH_RANGES) {
+  await ensure(`location ${DEFAULT_LOCATIONS[locationId]}`, () =>
+    tablesDB.createRow<Models.DefaultRow>({
+      databaseId: DATABASE_ID,
+      tableId: TABLES.locations,
+      rowId: locationId,
+      data: { name: DEFAULT_LOCATIONS[locationId] },
+    })
+  )
 }
 
 const allRows = async (tableId: string) =>

@@ -17,7 +17,8 @@ import {
 } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
 import { TYPES } from "@/lib/catalog"
-import { isOutOfService, TABLES } from "@/lib/itams"
+import { branchOf, isOutOfService, TABLES } from "@/lib/itams"
+import { getBranchNames } from "@/lib/lookups"
 
 export const metadata: Metadata = { title: "IP address" }
 
@@ -31,10 +32,12 @@ export default async function IpAddressPage({
     : null
   if (!ip) notFound()
 
-  const [assets, profiles] = await Promise.all([
+  const [assets, profiles, branches] = await Promise.all([
     listAllRows<Asset>(TABLES.assets, [Query.orderAsc("assetTag")]),
     listAllRows<Profile>(TABLES.profiles),
+    getBranchNames(),
   ])
+  const branch = branchOf(ip.ip)
   const names = new Map(profiles.map((p): [string, string] => [p.$id, p.name]))
   const label = (asset: Asset) => {
     const holder = asset.assignedUserId && names.get(asset.assignedUserId)
@@ -47,7 +50,13 @@ export default async function IpAddressPage({
       <PageHeader
         back={{ href: "/ip-tracker", label: "IP Management" }}
         title={ip.ip}
-        description={`Subnet mask ${ip.subnet} · Gateway ${ip.gateway}`}
+        description={[
+          branch && `Branch: ${branches[branch] ?? branch}`,
+          `Subnet mask ${ip.subnet}`,
+          `Gateway ${ip.gateway}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       >
         <IpStatusBadge status={ip.status} />
       </PageHeader>
@@ -83,14 +92,31 @@ export default async function IpAddressPage({
               key="assign"
               action={assignIp.bind(null, ip.$id)}
               submitLabel="Assign address"
-              successMessage={`${ip.ip} assigned.`}
             >
               <SelectField
                 label="Device"
                 name="assetId"
                 options={assets
                   .filter((a) => !a.archivedAt && !isOutOfService(a.status))
+                  .filter((a) => !branch || a.locationId === branch)
                   .map((a): [string, string] => [a.$id, label(a)])}
+                groups={
+                  branch
+                    ? [
+                        {
+                          label: "Other locations",
+                          options: assets
+                            .filter(
+                              (a) =>
+                                !a.archivedAt &&
+                                !isOutOfService(a.status) &&
+                                a.locationId !== branch
+                            )
+                            .map((a): [string, string] => [a.$id, label(a)]),
+                        },
+                      ]
+                    : undefined
+                }
                 placeholder="Choose a device"
                 required
               />

@@ -1,13 +1,19 @@
-import { NetworkIcon, PlusIcon } from "lucide-react"
+import {
+  ListPlusIcon,
+  NetworkIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+} from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Query } from "node-appwrite"
 
-import { addIp } from "@/app/(app)/ip-tracker/actions"
+import { addIp, addIpRange } from "@/app/(app)/ip-tracker/actions"
 import { ActionForm } from "@/components/action-form"
 import { DataTable } from "@/components/data-display"
 import { FormDialog } from "@/components/form-dialog"
 import { SelectField, TextField } from "@/components/form-field"
+import { FilterBar } from "@/components/list-controls"
 import {
   EmptyState,
   IpStatusBadge,
@@ -19,13 +25,23 @@ import {
 } from "@/components/page-parts"
 import { buttonVariants } from "@/components/ui/button"
 import {
+  listAllRows,
   listRows,
   type Asset,
   type IpAddress,
   type Profile,
 } from "@/lib/appwrite/db"
 import { requirePermission } from "@/lib/auth/user"
-import { IP_STATUSES, TABLES, type IpStatus } from "@/lib/itams"
+import {
+  BRANCH_NETWORKS,
+  BRANCH_RANGES,
+  branchOf,
+  compareIp,
+  IP_STATUSES,
+  TABLES,
+  type IpStatus,
+} from "@/lib/itams"
+import { getBranchNames } from "@/lib/lookups"
 
 export const metadata: Metadata = { title: "IP Tracker" }
 
@@ -55,21 +71,34 @@ export default async function IpTrackerPage({
       ? (search.status as IpStatus)
       : undefined
 
-  const statuses = Object.keys(IP_STATUSES) as IpStatus[]
-  const [{ rows, total }, ...counts] = await Promise.all([
-    listRows<IpAddress>(TABLES.ipAddresses, [
-      ...(status ? [Query.equal("status", status)] : []),
-      Query.orderAsc("ip"),
-      Query.limit(PAGE_SIZE),
-      Query.offset((page - 1) * PAGE_SIZE),
-    ]),
-    ...statuses.map((value) =>
-      listRows<IpAddress>(TABLES.ipAddresses, [
-        Query.equal("status", value),
-        Query.limit(1),
-      ])
-    ),
+  const branch =
+    typeof search.branch === "string" &&
+    (search.branch === "other" ||
+      BRANCH_RANGES.some((r) => r.locationId === search.branch))
+      ? search.branch
+      : undefined
+
+  // A few hundred rows at most, so filter and sort here: Appwrite sorts
+  // addresses as text, which puts .100 before .2.
+  const [everything, names] = await Promise.all([
+    listAllRows<IpAddress>(TABLES.ipAddresses),
+    getBranchNames(),
   ])
+  const inBranch = everything
+    .filter((row) =>
+      branch === undefined ? true : (branchOf(row.ip) ?? "other") === branch
+    )
+    .sort((a, b) => compareIp(a.ip, b.ip))
+  const statuses = Object.keys(IP_STATUSES) as IpStatus[]
+  const counts = statuses.map(
+    (value) => inBranch.filter((row) => row.status === value).length
+  )
+  const matching = status
+    ? inBranch.filter((row) => row.status === status)
+    : inBranch
+  const total = matching.length
+  const rows = matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   const assets = await byId<Asset>(
     TABLES.assets,
     rows.map((r) => r.assetId)
@@ -79,7 +108,22 @@ export default async function IpTrackerPage({
     [...assets.values()].map((a) => a.assignedUserId)
   )
 
-  const all = counts.reduce((sum, c) => sum + c.total, 0)
+  const all = inBranch.length
+  const branchParam: Record<string, string> = branch ? { branch } : {}
+  const tabHref = (value?: string) => {
+    const qs = new URLSearchParams({
+      ...branchParam,
+      ...(value ? { status: value } : {}),
+    }).toString()
+    return qs ? `/ip-tracker?${qs}` : "/ip-tracker"
+  }
+  const branchOptions: [string, string][] = [
+    ...BRANCH_RANGES.map(({ first, last, locationId }): [string, string] => [
+      locationId,
+      `${names[locationId] ?? locationId} (.${first}–.${last})`,
+    ]),
+    ["other", "Outside the address plan"],
+  ]
 
   return (
     <>
@@ -126,18 +170,82 @@ export default async function IpTrackerPage({
             />
           </ActionForm>
         </FormDialog>
+        <FormDialog
+          label="Add range"
+          icon={<ListPlusIcon aria-hidden />}
+          title="Add a range of addresses"
+          variant="outline"
+        >
+          <ActionForm
+            action={addIpRange}
+            submitLabel="Add addresses"
+            resetOnSuccess
+          >
+            <p className="text-muted-foreground">
+              Adds every address from the first to the last that isn&apos;t
+              listed yet. The gateway is added as Reserved.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="First address"
+                name="first"
+                placeholder={`${BRANCH_NETWORKS[0]}.1`}
+                inputMode="decimal"
+                required
+                autoFocus
+              />
+              <TextField
+                label="Last address"
+                name="last"
+                placeholder={`${BRANCH_NETWORKS[0]}.254`}
+                inputMode="decimal"
+                required
+              />
+              <TextField
+                label="Subnet mask"
+                name="subnet"
+                placeholder="255.255.255.0"
+                inputMode="decimal"
+                required
+              />
+              <TextField
+                label="Gateway"
+                name="gateway"
+                placeholder={`${BRANCH_NETWORKS[0]}.1`}
+                inputMode="decimal"
+                required
+              />
+            </div>
+            <SelectField
+              label="Status"
+              name="status"
+              options={{ free: "Free", reserved: "Reserved" }}
+            />
+          </ActionForm>
+        </FormDialog>
       </PageHeader>
+
+      <FilterBar key={branch ?? ""} keep={status ? { status } : {}}>
+        <SelectField
+          label="Branch"
+          name="branch"
+          className="w-full sm:w-64 [&_label]:sr-only"
+          options={branchOptions}
+          placeholder="All branches"
+          defaultValue={branch ?? ""}
+        />
+      </FilterBar>
 
       <LinkTabs
         label="Address status"
         active={status ?? "all"}
         tabs={[
-          { key: "all", href: "/ip-tracker", label: "All", count: all },
+          { key: "all", href: tabHref(), label: "All", count: all },
           ...statuses.map((value, index) => ({
             key: value,
-            href: `/ip-tracker?status=${value}`,
+            href: tabHref(value),
             label: IP_STATUSES[value],
-            count: counts[index].total,
+            count: counts[index],
           })),
         ]}
       />
@@ -146,13 +254,20 @@ export default async function IpTrackerPage({
         <EmptyState
           icon={NetworkIcon}
           title={
-            status
-              ? `No ${IP_STATUSES[status].toLowerCase()} addresses`
+            status || branch
+              ? [
+                  "No",
+                  status && IP_STATUSES[status].toLowerCase(),
+                  "addresses",
+                  branch && "in this branch",
+                ]
+                  .filter(Boolean)
+                  .join(" ")
               : "No addresses yet"
           }
           description={
-            status
-              ? "Try another status."
+            status || branch
+              ? "Try another status or branch."
               : "Add the static addresses you manage to track who uses them."
           }
         />
@@ -160,6 +275,7 @@ export default async function IpTrackerPage({
         <DataTable
           columns={[
             "IP address",
+            "Branch",
             { label: "Subnet mask", className: "hidden md:table-cell" },
             { label: "Gateway", className: "hidden md:table-cell" },
             "Status",
@@ -173,6 +289,11 @@ export default async function IpTrackerPage({
             const holder = asset?.assignedUserId
               ? users.get(asset.assignedUserId)
               : undefined
+            const planned = branchOf(row.ip)
+            const elsewhere =
+              planned && asset?.locationId && asset.locationId !== planned
+                ? (names[asset.locationId] ?? "another location")
+                : undefined
             return {
               key: row.$id,
               cells: [
@@ -183,6 +304,15 @@ export default async function IpTrackerPage({
                 >
                   {row.ip}
                 </Link>,
+                <span key="branch" className="whitespace-nowrap">
+                  {planned ? (names[planned] ?? planned) : "—"}
+                  {elsewhere && (
+                    <span className="flex items-center gap-1 text-xs text-destructive">
+                      <TriangleAlertIcon className="size-3" aria-hidden />
+                      Device is in {elsewhere}
+                    </span>
+                  )}
+                </span>,
                 <span key="subnet" className="font-mono">
                   {row.subnet}
                 </span>,
@@ -219,7 +349,7 @@ export default async function IpTrackerPage({
       )}
       <Pagination
         path="/ip-tracker"
-        params={status ? { status } : {}}
+        params={{ ...branchParam, ...(status ? { status } : {}) }}
         page={page}
         total={total}
       />
